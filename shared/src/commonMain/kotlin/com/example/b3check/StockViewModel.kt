@@ -53,9 +53,15 @@ class StockViewModel(private val db: AssetDataSource) : ViewModel() {
     }
 
     private val ai = getAiService()
+
+    private var cachedGeminiKey: String = db.getSettings("gemini_key")
+
     var geminiApiKey: String
-        get() = db.getSettings("gemini_key")
-        set(value) = db.saveSettings("gemini_key", value.filter { !it.isWhitespace() })
+        get() = cachedGeminiKey
+        set(value) {
+            cachedGeminiKey = value.filter { !it.isWhitespace() }
+            db.saveSettings("gemini_key", cachedGeminiKey)
+        }
 
     private val _aiStatus = MutableStateFlow("Pronto")
     val aiStatus: StateFlow<String> = _aiStatus.asStateFlow()
@@ -580,6 +586,4 @@ class StockViewModel(private val db: AssetDataSource) : ViewModel() {
     fun getCurrentDate(): String {
         return java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).format(java.util.Date())
     }
-
-    private fun formatBR(v: Double): String = String.format(java.util.Locale("pt", "BR"), "%,.2f", v)
 }

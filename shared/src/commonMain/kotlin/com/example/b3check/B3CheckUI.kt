@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -575,6 +576,40 @@ fun InvestScreen(viewModel: StockViewModel, currentFilter: String = "Todos") {
         portfolio.forEach { if (!selectedTickers.containsKey(it.ticker)) selectedTickers[it.ticker] = true }
     }
 
+    val currentPortfolio by rememberUpdatedState(portfolio)
+    val pendingTickers = remember { mutableStateListOf<String>() }
+    val editVersion = remember { mutableIntStateOf(0) }
+
+    fun persistEdit(asset: AssetData) {
+        val shares = editStates["${asset.ticker}_c"]?.let { parseBR(it) } ?: asset.sharesCount
+        val price = editStates["${asset.ticker}_p"]?.let { parseBR(it) } ?: asset.currentPrice
+        val updated = when (asset) {
+            is AssetData.Stock -> asset.copy(sharesCount = shares, currentPrice = price)
+            is AssetData.Fii -> asset.copy(sharesCount = shares, currentPrice = price)
+            is AssetData.Etf -> asset.copy(sharesCount = shares, currentPrice = price)
+            is AssetData.Bdr -> asset.copy(sharesCount = shares, currentPrice = price)
+        }
+        viewModel.saveManualAsset(updated)
+    }
+
+    LaunchedEffect(editVersion.intValue) {
+        if (editVersion.intValue > 0) {
+            delay(500)
+            currentPortfolio.forEach { asset ->
+                if (asset.ticker in pendingTickers) persistEdit(asset)
+            }
+            pendingTickers.clear()
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            currentPortfolio.forEach { asset ->
+                if (asset.ticker in pendingTickers) persistEdit(asset)
+            }
+        }
+    }
+
     val selectedPortfolio = remember(portfolio, selectedTickers.toMap()) {
         portfolio.filter { selectedTickers[it.ticker] == true }
     }
@@ -662,14 +697,8 @@ fun InvestScreen(viewModel: StockViewModel, currentFilter: String = "Todos") {
                             value = editStates["${asset.ticker}_c"] ?: formatBR(asset.sharesCount, true),
                             onValueChange = { 
                                 editStates["${asset.ticker}_c"] = it
-                                val n = parseBR(it)
-                                val updated = when(asset) {
-                                    is AssetData.Stock -> asset.copy(sharesCount = n)
-                                    is AssetData.Fii -> asset.copy(sharesCount = n)
-                                    is AssetData.Etf -> asset.copy(sharesCount = n)
-                                    is AssetData.Bdr -> asset.copy(sharesCount = n)
-                                }
-                                viewModel.saveManualAsset(updated)
+                                if (!pendingTickers.contains(asset.ticker)) pendingTickers.add(asset.ticker)
+                                editVersion.intValue++
                             },
                             modifier = Modifier.weight(1.2f).height(40.dp).background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.small).padding(horizontal = 8.dp),
                             textStyle = TextStyle(textAlign = TextAlign.End, fontSize = 18.sp, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold),
@@ -683,14 +712,8 @@ fun InvestScreen(viewModel: StockViewModel, currentFilter: String = "Todos") {
                             value = editStates["${asset.ticker}_p"] ?: formatBR(asset.currentPrice, true),
                             onValueChange = { 
                                 editStates["${asset.ticker}_p"] = it
-                                val n = parseBR(it)
-                                val updated = when(asset) {
-                                    is AssetData.Stock -> asset.copy(currentPrice = n)
-                                    is AssetData.Fii -> asset.copy(currentPrice = n)
-                                    is AssetData.Etf -> asset.copy(currentPrice = n)
-                                    is AssetData.Bdr -> asset.copy(currentPrice = n)
-                                }
-                                viewModel.saveManualAsset(updated)
+                                if (!pendingTickers.contains(asset.ticker)) pendingTickers.add(asset.ticker)
+                                editVersion.intValue++
                             },
                             modifier = Modifier.weight(1.2f).height(40.dp).background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.small).padding(horizontal = 8.dp),
                             textStyle = TextStyle(textAlign = TextAlign.End, fontSize = 18.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold),

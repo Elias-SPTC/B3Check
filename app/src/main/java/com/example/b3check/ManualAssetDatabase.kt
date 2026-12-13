@@ -5,6 +5,9 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import com.google.gson.Gson
+import com.google.gson.JsonArray
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
 
 class ManualAssetDatabase(context: Context) : SQLiteOpenHelper(context, "assets.db", null, 7), AssetDataSource {
     private val gson = Gson()
@@ -21,23 +24,18 @@ class ManualAssetDatabase(context: Context) : SQLiteOpenHelper(context, "assets.
     }
 
     override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
-        if (old < 6) {
-            db.execSQL("DROP TABLE IF EXISTS assets")
-            onCreate(db)
-        }
+        // Preserva os dados do usuário durante a migração: nunca usa DROP TABLE.
+        // Novas tabelas/colunas devem ser adicionadas de forma incremental (ALTER TABLE / CREATE IF NOT EXISTS).
+        db.execSQL("CREATE TABLE IF NOT EXISTS assets (ticker TEXT PRIMARY KEY, type TEXT, json TEXT)")
         if (old < 7) {
             db.execSQL("CREATE TABLE IF NOT EXISTS settings (s_key TEXT PRIMARY KEY, s_value TEXT)")
         }
     }
 
     override fun getSettings(key: String): String {
-        val db = readableDatabase
-        val cursor = try {
-            db.query("settings", arrayOf("s_value"), "s_key=?", arrayOf(key), null, null, null)
-        } catch (e: Exception) { null }
-        return cursor?.use {
-            if (it.moveToFirst()) it.getString(0) else ""
-        } ?: ""
+        readableDatabase.query("settings", arrayOf("s_value"), "s_key=?", arrayOf(key), null, null, null).use {
+            return if (it.moveToFirst()) it.getString(0) ?: "" else ""
+        }
     }
 
     override fun saveSettings(key: String, value: String) {
@@ -129,20 +127,61 @@ class ManualAssetDatabase(context: Context) : SQLiteOpenHelper(context, "assets.
             }
             mapOf("type" to type, "json" to gson.toJson(asset))
         }
-        return gson.toJson(backupList)
+        val root = mapOf(
+            "version" to 2,
+            "assets" to backupList,
+            "settings" to readAllSettings()
+        )
+        return gson.toJson(root)
+    }
+
+    private fun readAllSettings(): Map<String, String> {
+        val map = mutableMapOf<String, String>()
+        readableDatabase.query("settings", arrayOf("s_key", "s_value"), null, null, null, null, null).use {
+            while (it.moveToNext()) {
+                map[it.getString(0)] = it.getString(1) ?: ""
+            }
+        }
+        return map
     }
 
     override fun importBackup(json: String, force: Boolean): Boolean {
         return try {
-            val typeToken = object : com.google.gson.reflect.TypeToken<List<Map<String, String>>>() {}.type
-            val data: List<Map<String, String>> = gson.fromJson(json, typeToken)
+            val trimmed = json.trim()
+            val element = gson.fromJson(trimmed, JsonElement::class.java)
+            val assetsArray: JsonArray
+            val settingsObj: JsonObject?
+            when (element) {
+                is JsonObject -> {
+                    assetsArray = element.get("assets") as? JsonArray ?: JsonArray()
+                    settingsObj = element.get("settings") as? JsonObject
+                }
+                is JsonArray -> {
+                    assetsArray = element
+                    settingsObj = null
+                }
+                else -> {
+                    assetsArray = JsonArray()
+                    settingsObj = null
+                }
+            }
+
+            val items = mutableListOf<Map<String, String>>()
+            assetsArray.forEach { element ->
+                val obj = element.asJsonObject
+                val item = mutableMapOf<String, String>()
+                obj.entrySet().forEach { (k, v) -> item[k] = v.asString }
+                items.add(item)
+            }
+
             val db = writableDatabase
             db.beginTransaction()
             try {
                 if (force) {
                     db.delete("assets", null, null)
+                    db.delete("settings", null, null)
                 }
-                data.forEach { item ->
+                items.forEach { item ->
                     val type = item["type"]
                     val jsonData = item["json"]
                     val imported = when (type) {
@@ -152,7 +191,6 @@ class ManualAssetDatabase(context: Context) : SQLiteOpenHelper(context, "assets.
                         "BDR" -> gson.fromJson(jsonData, AssetData.Bdr::class.java)
                         else -> null
                     }
-                    
                     if (imported != null) {
                         if (force) {
                             saveAsset(imported)
@@ -164,6 +202,15 @@ class ManualAssetDatabase(context: Context) : SQLiteOpenHelper(context, "assets.
                         }
                     }
                 }
+                settingsObj?.entrySet()?.forEach { (key, value) ->
+                    if (force || getSettings(key).isEmpty()) {
+                        val cv = ContentValues().apply {
+                            put("s_key", key)
+                            put("s_value", value.asString)
+                        }
+                        db.insertWithOnConflict("settings", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+                    }
+                }
                 db.setTransactionSuccessful()
                 true
             } finally {
@@ -172,30 +219,5 @@ class ManualAssetDatabase(context: Context) : SQLiteOpenHelper(context, "assets.
         } catch (e: Exception) {
             false
         }
-    }
-
-    private fun importBackupLegacy(json: String): Boolean {
-        return try {
-            val typeToken = object : com.google.gson.reflect.TypeToken<List<Map<String, String>>>() {}.type
-            val data: List<Map<String, String>> = gson.fromJson(json, typeToken)
-            val db = writableDatabase
-            db.beginTransaction()
-            try {
-                data.forEach { item ->
-                    val type = item["type"]
-                    val jsonData = item["json"]
-                    val imported = when (type) {
-                        "STOCK" -> gson.fromJson(jsonData, AssetData.Stock::class.java)
-                        "FII" -> gson.fromJson(jsonData, AssetData.Fii::class.java)
-                        "ETF" -> gson.fromJson(jsonData, AssetData.Etf::class.java)
-                        "BDR" -> gson.fromJson(jsonData, AssetData.Bdr::class.java)
-                        else -> null
-                    }
-                    if (imported != null) saveAsset(imported)
-                }
-                db.setTransactionSuccessful()
-                true
-            } finally { db.endTransaction() }
-        } catch (e: Exception) { false }
     }
 }

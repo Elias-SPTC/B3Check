@@ -2,10 +2,12 @@ package com.example.b3check
 
 import java.util.Locale
 
+private val BR_LOCALE = Locale("pt", "BR")
+
 // Utilitários de formatação brasileiros
 fun formatBR(v: Double, emptyIfZero: Boolean = false): String {
     if (emptyIfZero && v == 0.0) return ""
-    return String.format(Locale("pt", "BR"), "%,.2f", v)
+    return String.format(BR_LOCALE, "%,.2f", v)
 }
 
 /**
@@ -26,10 +28,10 @@ fun formatSmart(v: Double, emptyIfZero: Boolean = false): String {
     }
 
     return when {
-        absV >= 1_000_000_000_000.0 && canSimplify(absV, 1_000_000_000_000.0) -> String.format(Locale("pt", "BR"), "%.2f T", v / 1_000_000_000_000.0)
-        absV >= 1_000_000_000.0 && canSimplify(absV, 1_000_000_000.0) -> String.format(Locale("pt", "BR"), "%.2f B", v / 1_000_000_000.0)
-        absV >= 1_000_000.0 && canSimplify(absV, 1_000_000.0) -> String.format(Locale("pt", "BR"), "%.2f M", v / 1_000_000.0)
-        absV >= 1_000.0 && canSimplify(absV, 1_000.0) -> String.format(Locale("pt", "BR"), "%.2f K", v / 1_000.0)
+        absV >= 1_000_000_000_000.0 && canSimplify(absV, 1_000_000_000_000.0) -> String.format(BR_LOCALE, "%.2f T", v / 1_000_000_000_000.0)
+        absV >= 1_000_000_000.0 && canSimplify(absV, 1_000_000_000.0) -> String.format(BR_LOCALE, "%.2f B", v / 1_000_000_000.0)
+        absV >= 1_000_000.0 && canSimplify(absV, 1_000_000.0) -> String.format(BR_LOCALE, "%.2f M", v / 1_000_000.0)
+        absV >= 1_000.0 && canSimplify(absV, 1_000.0) -> String.format(BR_LOCALE, "%.2f K", v / 1_000.0)
         else -> formatBR(v)
     }
 }
