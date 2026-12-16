@@ -38,6 +38,17 @@ fun main() = application {
                     val json = File(dir, file).readText()
                     onResult(json)
                 }
+            },
+            onImportB3 = { onResult ->
+                val fd = FileDialog(Frame(), "Importar Planilha B3 (Excel/CSV)", FileDialog.LOAD)
+                fd.isVisible = true
+                val file = fd.file
+                val dir = fd.directory
+                if (file != null && dir != null) {
+                    val f = File(dir, file)
+                    val bytes = f.readBytes()
+                    onResult(bytes, file)
+                }
             }
         )
     }

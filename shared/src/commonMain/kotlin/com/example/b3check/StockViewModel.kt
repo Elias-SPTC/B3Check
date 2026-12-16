@@ -583,6 +583,85 @@ class StockViewModel(private val db: AssetDataSource) : ViewModel() {
         } 
     }
 
+    fun importB3File(bytes: ByteArray, onComplete: (B3ImportSummary) -> Unit) {
+        viewModelScope.launch {
+            val parseResult = B3Importer.parseB3FileResult(bytes)
+            val items = parseResult.items
+            if (items.isEmpty()) {
+                onComplete(B3ImportSummary(0, emptyList(), emptyList(), emptyList(), items = emptyList(), errors = listOf("Nenhum ativo ou cota válida encontrada no arquivo da B3.")))
+                return@launch
+            }
+
+            val updatedTickers = mutableListOf<String>()
+            val newTickers = mutableListOf<String>()
+
+            for (item in items) {
+                val existing = db.getAsset(item.ticker)
+                val updated = if (existing != null) {
+                    updatedTickers.add(item.ticker)
+                    val price = if (item.averagePrice > 0) item.averagePrice else existing.currentPrice
+                    when (existing) {
+                        is AssetData.Stock -> existing.copy(sharesCount = item.sharesCount, currentPrice = price, isInPortfolio = true)
+                        is AssetData.Fii -> existing.copy(sharesCount = item.sharesCount, currentPrice = price, isInPortfolio = true)
+                        is AssetData.Etf -> existing.copy(sharesCount = item.sharesCount, currentPrice = price, isInPortfolio = true)
+                        is AssetData.Bdr -> existing.copy(sharesCount = item.sharesCount, currentPrice = price, isInPortfolio = true)
+                    }
+                } else {
+                    newTickers.add(item.ticker)
+                    when (item.assetType) {
+                        "FII" -> AssetData.Fii(item.ticker, item.rawName.ifBlank { item.ticker }, item.averagePrice, sharesCount = item.sharesCount, isInPortfolio = true)
+                        "ETF" -> AssetData.Etf(item.ticker, item.rawName.ifBlank { item.ticker }, item.averagePrice, sharesCount = item.sharesCount, isInPortfolio = true)
+                        "BDR" -> AssetData.Bdr(item.ticker, item.rawName.ifBlank { item.ticker }, item.averagePrice, sharesCount = item.sharesCount, isInPortfolio = true)
+                        else -> AssetData.Stock(item.ticker, item.rawName.ifBlank { item.ticker }, item.averagePrice, sharesCount = item.sharesCount, isInPortfolio = true)
+                    }
+                }
+                db.saveAsset(updated)
+                if (updated.currentPrice <= 0.0) {
+                    lookupTicker(updated.ticker)
+                }
+            }
+
+            loadAllAssets()
+
+            val allExisting = db.getAllAssets()
+            val importedTickerSet = items.map { it.ticker }.toSet()
+            val orphanAssets = allExisting.filter { it.ticker !in importedTickerSet && it.isInPortfolio }.map { it.ticker }
+
+            val errors = mutableListOf<String>()
+            errors.addAll(parseResult.warnings)
+
+            val calculatedSum = items.sumOf { it.sharesCount * it.averagePrice }
+            val declared = parseResult.declaredTotal
+
+            if (declared != null && declared > 0.0) {
+                val diff = abs(calculatedSum - declared)
+                if (diff > 2.0) {
+                    errors.add("Divergência de montante detectada: A soma calculada dos ativos (R$ ${formatBR(calculatedSum)}) não coincide com o valor total informado na planilha da B3 (R$ ${formatBR(declared)}).")
+                }
+            }
+
+            onComplete(
+                B3ImportSummary(
+                    totalProcessed = items.size,
+                    updatedAssets = updatedTickers,
+                    newAssets = newTickers,
+                    orphanAssets = orphanAssets,
+                    items = items,
+                    declaredTotal = declared,
+                    calculatedTotal = calculatedSum,
+                    errors = errors
+                )
+            )
+        }
+    }
+
+    fun deleteAssets(tickers: List<String>) {
+        viewModelScope.launch {
+            tickers.forEach { db.deleteAsset(it) }
+            loadAllAssets()
+        }
+    }
+
     fun getCurrentDate(): String {
         return java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).format(java.util.Date())
     }

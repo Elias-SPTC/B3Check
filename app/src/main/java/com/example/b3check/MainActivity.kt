@@ -55,6 +55,28 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                var importB3Callback by remember { mutableStateOf<((ByteArray, String) -> Unit)?>(null) }
+
+                val openB3DocumentLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.OpenDocument()
+                ) { uri ->
+                    uri?.let {
+                        try {
+                            contentResolver.openInputStream(it)?.use { inputStream ->
+                                val bytes = inputStream.readBytes()
+                                val filename = it.path ?: "planilha_b3.xlsx"
+                                if (bytes.isNotEmpty()) {
+                                    importB3Callback?.invoke(bytes, filename)
+                                } else {
+                                    Toast.makeText(this, "O arquivo selecionado está vazio", Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        } catch (e: Exception) {
+                            Toast.makeText(this, "Erro ao ler arquivo B3: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+
                 MainContainer(
                     dataSource = container.dataSource,
                     onExport = { content, defaultName -> 
@@ -64,6 +86,16 @@ class MainActivity : ComponentActivity() {
                     onImport = { onResult -> 
                         importCallback = onResult
                         openDocumentLauncher.launch(arrayOf("application/json", "*/*"))
+                    },
+                    onImportB3 = { onResult ->
+                        importB3Callback = onResult
+                        openB3DocumentLauncher.launch(arrayOf(
+                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            "application/vnd.ms-excel",
+                            "text/csv",
+                            "text/comma-separated-values",
+                            "*/*"
+                        ))
                     }
                 )
             }

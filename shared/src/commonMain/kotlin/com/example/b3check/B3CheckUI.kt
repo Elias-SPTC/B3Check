@@ -38,7 +38,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 fun MainContainer(
     dataSource: AssetDataSource,
     onExport: (json: String, defaultName: String) -> Unit = { _, _ -> },
-    onImport: (onResult: (String) -> Unit) -> Unit = {}
+    onImport: (onResult: (String) -> Unit) -> Unit = {},
+    onImportB3: (onResult: (ByteArray, String) -> Unit) -> Unit = { _ -> }
 ) {
     val viewModel: StockViewModel = viewModel(
         factory = viewModelFactory {
@@ -116,7 +117,7 @@ fun MainContainer(
             Box(modifier = Modifier.weight(1f)) {
                 when (currentTab) {
                     0 -> StockAnalysisScreen(viewModel)
-                    1 -> AssetListScreen(viewModel, onAssetClick = { currentTab = 0 }, onExport, onImport, currentFilter)
+                    1 -> AssetListScreen(viewModel, onAssetClick = { currentTab = 0 }, onExport, onImport, onImportB3, currentFilter)
                     2 -> PortfolioBalanceScreen(viewModel, currentFilter)
                     3 -> RecommendationsScreen(viewModel, currentFilter)
                     4 -> InvestScreen(viewModel, currentFilter)
@@ -261,6 +262,7 @@ fun AssetListScreen(
     onAssetClick: () -> Unit = {},
     onExport: (String, String) -> Unit = { _, _ -> },
     onImport: (onResult: (String) -> Unit) -> Unit = {},
+    onImportB3: (onResult: (ByteArray, String) -> Unit) -> Unit = { _ -> },
     currentFilter: String = "Todos"
 ) {
     val assets by viewModel.allAssets.collectAsState()
@@ -283,6 +285,7 @@ fun AssetListScreen(
     var showImportSuccess by rememberSaveable { mutableStateOf(false) }
     var showExportSuccess by rememberSaveable { mutableStateOf(false) }
     var importDataPending by remember { mutableStateOf<String?>(null) }
+    var b3SummaryPending by remember { mutableStateOf<B3ImportSummary?>(null) }
 
     LaunchedEffect(Unit) {
         viewModel.loadAllAssets()
@@ -378,6 +381,120 @@ fun AssetListScreen(
         )
     }
 
+    if (b3SummaryPending != null) {
+        val summary = b3SummaryPending!!
+        val selectedOrphans = remember(summary) {
+            mutableStateMapOf<String, Boolean>().apply {
+                summary.orphanAssets.forEach { put(it, true) }
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { b3SummaryPending = null },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.CloudUpload, null, tint = Color(0xFF1E88E5), modifier = Modifier.size(24.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Importação da B3", color = MaterialTheme.colorScheme.onSurface)
+                }
+            },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        "✅ ${summary.totalProcessed} ativo(s) processado(s) da B3 com sucesso!",
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    if (summary.declaredTotal != null && summary.declaredTotal > 0.0) {
+                        Text(
+                            "• Total Declarado na B3: R$ ${formatBR(summary.declaredTotal)}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "• Total Calculado dos Ativos: R$ ${formatBR(summary.calculatedTotal)}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (summary.errors.any { it.contains("Divergência") }) Color.Red else MaterialTheme.colorScheme.primary
+                        )
+                    } else {
+                        Text(
+                            "• Total Calculado dos Ativos: R$ ${formatBR(summary.calculatedTotal)}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    if (summary.errors.isNotEmpty()) {
+                        summary.errors.forEach { err ->
+                            Text("⚠️ $err", color = Color.Red, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    if (summary.updatedAssets.isNotEmpty()) {
+                        Text(
+                            "• Cotas atualizadas: ${summary.updatedAssets.joinToString(", ")}",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    if (summary.newAssets.isNotEmpty()) {
+                        Text(
+                            "• Novos ativos cadastrados: ${summary.newAssets.joinToString(", ")}",
+                            fontSize = 12.sp,
+                            color = Color(0xFF2E7D32)
+                        )
+                    }
+                    if (summary.orphanAssets.isNotEmpty()) {
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            "🗑️ Ativos antigos não encontrados na nova planilha B3 (${summary.orphanAssets.size}):",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            color = Color(0xFFE65100)
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        summary.orphanAssets.forEach { ticker ->
+                            val checked = selectedOrphans[ticker] ?: true
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clickable { selectedOrphans[ticker] = !checked },
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = { selectedOrphans[ticker] = it }
+                                )
+                                Text("Remover ativo antigo: $ticker", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text("Detalhamento dos Ativos:", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    summary.items.forEach { item ->
+                        Text(
+                            "• ${item.ticker}: ${formatBR(item.sharesCount, true)} cota(s)" +
+                                    if (item.averagePrice > 0) " @ R$ ${formatBR(item.averagePrice)}" else "",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val toDelete = selectedOrphans.filter { it.value }.keys.toList()
+                    if (toDelete.isNotEmpty()) {
+                        viewModel.deleteAssets(toDelete)
+                    }
+                    b3SummaryPending = null
+                }) {
+                    Text("Concluído e Limpar Selecionados")
+                }
+            }
+        )
+    }
+
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column {
@@ -387,6 +504,9 @@ fun AssetListScreen(
                 }
             }
             Row {
+                IconButton(onClick = { onImportB3 { bytes, _ -> viewModel.importB3File(bytes) { summary -> b3SummaryPending = summary } } }) {
+                    Icon(Icons.Default.CloudUpload, contentDescription = "Importar B3 (Excel/CSV)", tint = Color(0xFF1E88E5))
+                }
                 IconButton(onClick = { onImport { importDataPending = it } }) { Icon(Icons.Default.Restore, null, tint = MaterialTheme.colorScheme.onSurface) }
                 IconButton(onClick = { viewModel.researchAllMarketScores() }) { Icon(Icons.Default.Public, null, tint = Color(0xFFE65100)) }
                 IconButton(onClick = { showIntegrityReport = true }) { Icon(Icons.Default.List, null, tint = Color(0xFFE65100)) }
