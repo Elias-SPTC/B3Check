@@ -362,10 +362,10 @@ class StockViewModel(private val db: AssetDataSource) : ViewModel() {
         }
     }
 
-    fun researchAllMarketScores(onComplete: ((updatedCount: Int, totalCount: Int) -> Unit)? = null) {
+    fun researchAllMarketScores(onComplete: ((updatedCount: Int, totalCount: Int, errorMsg: String?) -> Unit)? = null) {
         if (geminiApiKey.isBlank()) {
             _aiStatus.value = "Chave Ausente"
-            onComplete?.invoke(0, 0)
+            onComplete?.invoke(0, 0, "Chave da API Gemini ausente. Configure sua chave nas configurações (aba IA Global) para realizar a pesquisa de mercado com IA.")
             return
         }
         _aiStatus.value = "Iniciando Varredura..."
@@ -374,7 +374,7 @@ class StockViewModel(private val db: AssetDataSource) : ViewModel() {
                 val fullList = db.getAllAssets()
                 if (fullList.isEmpty()) {
                     _aiStatus.value = "Pronto"
-                    onComplete?.invoke(0, 0)
+                    onComplete?.invoke(0, 0, "Nenhum ativo encontrado na carteira.")
                     return@launch
                 }
                 
@@ -425,10 +425,10 @@ class StockViewModel(private val db: AssetDataSource) : ViewModel() {
                     kotlinx.coroutines.delay(1000)
                 }
                 _aiStatus.value = "Pronto"
-                onComplete?.invoke(successCount, fullList.size)
-            } catch (_: Exception) {
+                onComplete?.invoke(successCount, fullList.size, null)
+            } catch (e: Exception) {
                 _aiStatus.value = "Erro na Varredura"
-                onComplete?.invoke(0, 0)
+                onComplete?.invoke(0, 0, "Erro ao conectar com a IA: ${e.localizedMessage}")
             }
         }
     }
@@ -562,7 +562,7 @@ class StockViewModel(private val db: AssetDataSource) : ViewModel() {
         return warnings
     }
 
-    fun recalculateAllScores() {
+    fun recalculateAllScores(onComplete: (Int) -> Unit = {}) {
         _aiStatus.value = "Recalculando..."
         viewModelScope.launch {
             val list = db.getAllAssets()
@@ -574,6 +574,7 @@ class StockViewModel(private val db: AssetDataSource) : ViewModel() {
             }
             loadAllAssets()
             _aiStatus.value = "Pronto"
+            onComplete(list.size)
         }
     }
 

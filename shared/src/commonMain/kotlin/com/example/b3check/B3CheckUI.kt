@@ -282,11 +282,12 @@ fun AssetListScreen(
     var tickerToDelete by rememberSaveable { mutableStateOf<String?>(null) }
     var showIntegrityReport by rememberSaveable { mutableStateOf(false) }
     var showRecalcSuccess by rememberSaveable { mutableStateOf(false) }
+    var recalcCount by rememberSaveable { mutableIntStateOf(0) }
     var showImportSuccess by rememberSaveable { mutableStateOf(false) }
     var showExportSuccess by rememberSaveable { mutableStateOf(false) }
     var importDataPending by remember { mutableStateOf<String?>(null) }
     var b3SummaryPending by remember { mutableStateOf<B3ImportSummary?>(null) }
-    var showResearchSummary by rememberSaveable { mutableStateOf<Pair<Int, Int>?>(null) }
+    var showResearchSummary by rememberSaveable { mutableStateOf<Triple<Int, Int, String?>?>(null) }
 
     LaunchedEffect(Unit) {
         viewModel.loadAllAssets()
@@ -341,12 +342,19 @@ fun AssetListScreen(
                 Text("Integridade", color = MaterialTheme.colorScheme.onSurface)
             }},
             text = {
-                if (assetsWithIssues.isEmpty()) Text("✅ Tudo OK!", color = MaterialTheme.colorScheme.onSurface)
-                else LazyColumn(modifier = Modifier.heightIn(max = 400.dp)) {
-                    items(assetsWithIssues) { (asset, warnings) ->
-                        Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                            Text(asset.ticker, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                            warnings.forEach { Text("• $it", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface) }
+                if (assetsWithIssues.isEmpty()) {
+                    Text(
+                        "✅ Relatório de Integridade Concluído!\n\nTodos os ${assets.size} ativos da sua carteira estão com os dados íntegros, sem nenhum alerta de inconsistência.",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 13.sp
+                    )
+                } else {
+                    LazyColumn(modifier = Modifier.heightIn(max = 400.dp)) {
+                        items(assetsWithIssues) { (asset, warnings) ->
+                            Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                                Text(asset.ticker, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                warnings.forEach { Text("• $it", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface) }
+                            }
                         }
                     }
                 }
@@ -359,7 +367,7 @@ fun AssetListScreen(
         AlertDialog(
             onDismissRequest = { showRecalcSuccess = false },
             title = { Text("Processamento", color = MaterialTheme.colorScheme.onSurface) },
-            text = { Text("✅ Recálculo de todos os ativos concluído com sucesso!", color = MaterialTheme.colorScheme.onSurface) },
+            text = { Text("✅ Recálculo de notas concluído com sucesso para $recalcCount ativo(s) da carteira!", color = MaterialTheme.colorScheme.onSurface) },
             confirmButton = { Button(onClick = { showRecalcSuccess = false }) { Text("Fechar") } }
         )
     }
@@ -497,22 +505,26 @@ fun AssetListScreen(
     }
 
     if (showResearchSummary != null) {
-        val (updated, total) = showResearchSummary!!
+        val (updated, total, err) = showResearchSummary!!
         AlertDialog(
             onDismissRequest = { showResearchSummary = null },
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Public, null, tint = Color(0xFFE65100), modifier = Modifier.size(24.dp))
+                    Icon(Icons.Default.Public, null, tint = if (err != null) Color.Red else Color(0xFFE65100), modifier = Modifier.size(24.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Pesquisa de Mercado", color = MaterialTheme.colorScheme.onSurface)
+                    Text(if (err != null) "Atenção" else "Pesquisa de Mercado", color = MaterialTheme.colorScheme.onSurface)
                 }
             },
             text = {
-                Text(
-                    "✅ Varredura de mercado concluída com sucesso!\n\nForam atualizadas as notas de consenso do mercado para $updated de $total ativo(s) da carteira.",
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontSize = 13.sp
-                )
+                if (err != null) {
+                    Text("⚠️ $err", color = Color.Red, fontSize = 13.sp)
+                } else {
+                    Text(
+                        "✅ Varredura de mercado concluída com sucesso!\n\nForam atualizadas as notas de consenso do mercado para $updated de $total ativo(s) da carteira.",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 13.sp
+                    )
+                }
             },
             confirmButton = {
                 Button(onClick = { showResearchSummary = null }) {
@@ -548,6 +560,15 @@ fun AssetListScreen(
                         }
                     )
                     DropdownMenuItem(
+                        text = { Text("Exportar Backup (JSON)", fontSize = 13.sp) },
+                        leadingIcon = { Icon(Icons.Default.Share, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface) },
+                        onClick = {
+                            showOverflowMenu = false
+                            onExport(viewModel.exportBackup(), "${viewModel.getCurrentDate()}-B3Check.json")
+                            showExportSuccess = true
+                        }
+                    )
+                    DropdownMenuItem(
                         text = { Text("Restaurar Backup (JSON)", fontSize = 13.sp) },
                         leadingIcon = { Icon(Icons.Default.Restore, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface) },
                         onClick = {
@@ -560,7 +581,7 @@ fun AssetListScreen(
                         leadingIcon = { Icon(Icons.Default.Public, contentDescription = null, tint = Color(0xFFE65100)) },
                         onClick = {
                             showOverflowMenu = false
-                            viewModel.researchAllMarketScores { updated, total -> showResearchSummary = Pair(updated, total) }
+                            viewModel.researchAllMarketScores { updated, total, err -> showResearchSummary = Triple(updated, total, err) }
                         }
                     )
                     DropdownMenuItem(
@@ -576,17 +597,10 @@ fun AssetListScreen(
                         leadingIcon = { Icon(Icons.Default.Science, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                         onClick = {
                             showOverflowMenu = false
-                            viewModel.recalculateAllScores()
-                            showRecalcSuccess = true
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Exportar Backup (JSON)", fontSize = 13.sp) },
-                        leadingIcon = { Icon(Icons.Default.Share, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface) },
-                        onClick = {
-                            showOverflowMenu = false
-                            onExport(viewModel.exportBackup(), "${viewModel.getCurrentDate()}-B3Check.json")
-                            showExportSuccess = true
+                            viewModel.recalculateAllScores { count ->
+                                recalcCount = count
+                                showRecalcSuccess = true
+                            }
                         }
                     )
                 }
