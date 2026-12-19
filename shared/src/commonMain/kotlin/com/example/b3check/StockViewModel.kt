@@ -666,6 +666,20 @@ class StockViewModel(private val db: AssetDataSource) : ViewModel() {
         }
     }
 
+    fun getTopOpportunities(): List<AssetData> {
+        val all = _allAssets.value.filter { !it.isInert }
+        return all.sortedByDescending { asset ->
+            val score = calculateScoreForAsset(asset)
+            val dy = when (asset) {
+                is AssetData.Stock -> asset.dividendYield
+                is AssetData.Fii -> asset.yield12m
+                is AssetData.Etf -> 0.05
+                is AssetData.Bdr -> asset.dividendYield
+            }
+            score * 0.7 + (dy * 10.0) * 0.3
+        }.take(10)
+    }
+
     fun getCurrentDate(): String {
         return java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).format(java.util.Date())
     }

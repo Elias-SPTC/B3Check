@@ -870,7 +870,79 @@ fun InvestScreen(viewModel: StockViewModel, currentFilter: String = "Todos") {
         sharesToBuy to investSuggestions
     }
 
+    var showTopOpportunities by rememberSaveable { mutableStateOf(false) }
+
+    if (showTopOpportunities) {
+        val topOpps = remember(assets) { viewModel.getTopOpportunities() }
+        AlertDialog(
+            onDismissRequest = { showTopOpportunities = false },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.TrendingUp, null, tint = Color(0xFF1976D2), modifier = Modifier.size(24.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("🎯 Top 10 Oportunidades", color = MaterialTheme.colorScheme.onSurface)
+                }
+            },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()).heightIn(max = 450.dp)) {
+                    Text(
+                        "Selecione os ativos para incluí-los no Simulador de Aportes:",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    topOpps.forEachIndexed { index, asset ->
+                        val score = viewModel.calculateScoreForAsset(asset)
+                        val dy = when (asset) {
+                            is AssetData.Stock -> asset.dividendYield
+                            is AssetData.Fii -> asset.yield12m
+                            is AssetData.Etf -> 0.05
+                            is AssetData.Bdr -> asset.dividendYield
+                        }
+                        val isSelected = selectedTickers[asset.ticker] == true
+                        Card(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable {
+                                selectedTickers[asset.ticker] = !isSelected
+                            },
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                        ) {
+                            Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(
+                                    checked = isSelected,
+                                    onCheckedChange = { selectedTickers[asset.ticker] = it }
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("${index + 1}. ${asset.ticker}", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                        Text("Nota: ${formatBR(score)}  |  DY: ${formatBR(dy * 100)}%", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                    Text(asset.name, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                                    Text("Preço: R$ ${formatBR(asset.currentPrice)}", fontSize = 11.sp, color = Color(0xFF2E7D32))
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { showTopOpportunities = false }) {
+                    Text("Concluído")
+                }
+            }
+        )
+    }
+
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+        Button(
+            onClick = { showTopOpportunities = true },
+            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1976D2))
+        ) {
+            Icon(Icons.Default.TrendingUp, contentDescription = null, tint = Color.White)
+            Spacer(Modifier.width(8.dp))
+            Text("🎯 Encontrar Melhores Oportunidades", color = Color.White, fontWeight = FontWeight.Bold)
+        }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(if (isEditMode) "Edição Rápida" else "Simulador de Aportes", style = MaterialTheme.typography.titleLarge, color = Color(0xFF1976D2))
             IconButton(onClick = { isEditMode = !isEditMode }) {
@@ -1389,9 +1461,9 @@ fun ManualEditor(data: AssetData, score: Double, onSave: (AssetData) -> Unit, on
         if (data is AssetData.Stock) {
             indicatorStates["lpa"] = formatSmart(data.lpa, true); indicatorStates["vpa"] = formatSmart(data.vpa, true); indicatorStates["roe"] = formatBR(data.roe * 100, true); indicatorStates["dy"] = formatBR(data.dividendYield * 100, true); indicatorStates["dy5"] = formatBR(data.dividendYield5Years * 100, true); indicatorStates["de"] = formatSmart(data.debtToEquity, true); indicatorStates["deEbitda"] = formatSmart(data.debtToEbitda, true); indicatorStates["ml"] = formatBR(data.netMargin * 100, true); indicatorStates["pl"] = formatSmart(data.pl, true); indicatorStates["pvp"] = formatSmart(data.pvp, true); indicatorStates["payout"] = formatBR(data.payout * 100, true); indicatorStates["basel"] = formatBR(data.baselIndex * 100, true); indicatorStates["graham"] = formatSmart(data.grahamPrice, true); indicatorStates["bazin"] = formatSmart(data.bazinPrice, true); indicatorStates["cLuc"] = formatBR(data.cagrProfit5Years * 100, true); indicatorStates["cRec"] = formatBR(data.cagrRevenue5Years * 100, true); indicatorStates["vol"] = formatSmart(data.avgDailyVolume, true); indicatorStates["netEquity"] = formatSmart(data.netEquity, true)
         } else if (data is AssetData.Fii) {
-            indicatorStates["pvp"] = formatSmart(data.pvp, true); indicatorStates["vac"] = formatBR(data.vacancy * 100, true); indicatorStates["y12"] = formatBR(data.yield12m * 100, true); indicatorStates["y5"] = formatBR(data.avgYield5Years * 100, true); indicatorStates["vol"] = formatSmart(data.avgDailyVolume, true); indicatorStates["prop"] = if(data.propertyCount == 0) "" else data.propertyCount.toString(); indicatorStates["aum"] = formatSmart(data.aum, true); indicatorStates["mFee"] = formatBR(data.managementFee * 100, true); indicatorStates["walt"] = formatSmart(data.weightedLeaseTerm, true); indicatorStates["mLev"] = formatBR(data.leverageValue * 100, true); indicatorStates["mType"] = data.managementType; indicatorStates["tScore"] = if(data.tenantScore == 0) "" else data.tenantScore.toString(); indicatorStates["lScore"] = if(data.leverageScore == 0) "" else data.leverageScore.toString()
+            indicatorStates["pvp"] = formatSmart(data.pvp, true); indicatorStates["vac"] = formatBR(data.vacancy * 100, true); indicatorStates["y12"] = formatBR(data.yield12m * 100, true); indicatorStates["y5"] = formatBR(data.avgYield5Years * 100, true); indicatorStates["vol"] = formatSmart(data.avgDailyVolume, true); indicatorStates["prop"] = data.propertyCount.toString(); indicatorStates["aum"] = formatSmart(data.aum, true); indicatorStates["mFee"] = formatBR(data.managementFee * 100, true); indicatorStates["walt"] = formatSmart(data.weightedLeaseTerm, true); indicatorStates["mLev"] = formatBR(data.leverageValue * 100, true); indicatorStates["mType"] = data.managementType; indicatorStates["tScore"] = data.tenantScore.toString(); indicatorStates["lScore"] = data.leverageScore.toString()
         } else if (data is AssetData.Etf) {
-            indicatorStates["aFee"] = formatBR(data.adminFee * 100, true); indicatorStates["te"] = formatBR(data.trackingError * 100, true); indicatorStates["vol"] = formatSmart(data.avgDailyVolume, true); indicatorStates["hold"] = if(data.numberOfHoldings == 0) "" else data.numberOfHoldings.toString(); indicatorStates["aum"] = formatSmart(data.aum, true)
+            indicatorStates["aFee"] = formatBR(data.adminFee * 100, true); indicatorStates["te"] = formatBR(data.trackingError * 100, true); indicatorStates["vol"] = formatSmart(data.avgDailyVolume, true); indicatorStates["hold"] = data.numberOfHoldings.toString(); indicatorStates["aum"] = formatSmart(data.aum, true)
         } else if (data is AssetData.Bdr) {
             indicatorStates["dy"] = formatBR(data.dividendYield * 100, true); indicatorStates["par"] = data.parity
         }
@@ -1492,12 +1564,12 @@ fun ManualEditor(data: AssetData, score: Double, onSave: (AssetData) -> Unit, on
             if (!isPapel) {
                 Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) { Text("Nota Inquilino", fontSize = 12.sp); Icon(Icons.Default.Help, null, modifier = Modifier.size(16.dp).padding(start = 4.dp).clickable { helpDialogType = "tenant" }, tint = Color.Gray) }
-                    Row(modifier = Modifier.weight(1.8f), horizontalArrangement = Arrangement.SpaceEvenly) { val cur = (indicatorStates["tScore"] ?: "0").toInt(); (0..5).forEach { s -> TextButton(onClick = { indicatorStates["tScore"] = s.toString(); sourceStates["tScore"] = FieldSource.USER }, modifier = Modifier.size(32.dp), contentPadding = PaddingValues(0.dp)) { Text(text = s.toString(), fontWeight = if (cur == s) FontWeight.Bold else FontWeight.Normal, color = if (cur == s) Color(0xFF1976D2) else MaterialTheme.colorScheme.onSurface) } } }
+                    Row(modifier = Modifier.weight(1.8f), horizontalArrangement = Arrangement.SpaceEvenly) { val cur = (indicatorStates["tScore"] ?: "0").ifBlank { "0" }.toIntOrNull() ?: 0; (0..5).forEach { s -> TextButton(onClick = { indicatorStates["tScore"] = s.toString(); sourceStates["tScore"] = FieldSource.USER }, modifier = Modifier.size(32.dp), contentPadding = PaddingValues(0.dp)) { Text(text = s.toString(), fontWeight = if (cur == s) FontWeight.Bold else FontWeight.Normal, color = if (cur == s) Color(0xFF1976D2) else MaterialTheme.colorScheme.onSurface) } } }
                 }
             }
             Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) { Text("Nota Alavancagem", fontSize = 12.sp); Icon(Icons.Default.Help, null, modifier = Modifier.size(16.dp).padding(start = 4.dp).clickable { helpDialogType = "leverage" }, tint = Color.Gray) }
-                Row(modifier = Modifier.weight(1.8f), horizontalArrangement = Arrangement.SpaceEvenly) { val cur = (indicatorStates["lScore"] ?: "0").toInt(); (0..5).forEach { s -> TextButton(onClick = { indicatorStates["lScore"] = s.toString(); sourceStates["lScore"] = FieldSource.USER }, modifier = Modifier.size(32.dp), contentPadding = PaddingValues(0.dp)) { Text(text = s.toString(), fontWeight = if (cur == s) FontWeight.Bold else FontWeight.Normal, color = if (cur == s) Color(0xFFD32F2F) else MaterialTheme.colorScheme.onSurface) } } }
+                Row(modifier = Modifier.weight(1.8f), horizontalArrangement = Arrangement.SpaceEvenly) { val cur = (indicatorStates["lScore"] ?: "0").ifBlank { "0" }.toIntOrNull() ?: 0; (0..5).forEach { s -> TextButton(onClick = { indicatorStates["lScore"] = s.toString(); sourceStates["lScore"] = FieldSource.USER }, modifier = Modifier.size(32.dp), contentPadding = PaddingValues(0.dp)) { Text(text = s.toString(), fontWeight = if (cur == s) FontWeight.Bold else FontWeight.Normal, color = if (cur == s) Color(0xFFD32F2F) else MaterialTheme.colorScheme.onSurface) } } }
             }
         }
         else if (data is AssetData.Etf) {
@@ -1548,10 +1620,10 @@ fun ManualEditor(data: AssetData, score: Double, onSave: (AssetData) -> Unit, on
                 vacancy = parseBR(indicatorStates["vac"] ?: "0")/100, 
                 yield12m = parseBR(indicatorStates["y12"] ?: "0")/100, 
                 avgYield5Years = parseBR(indicatorStates["y5"] ?: "0")/100, 
-                propertyCount = (indicatorStates["prop"] ?: "0").ifBlank { "0" }.toInt(), 
+                propertyCount = parseBR(indicatorStates["prop"] ?: "0").toInt(), 
                 weightedLeaseTerm = parseBR(indicatorStates["walt"] ?: "0"), 
-                tenantScore = (indicatorStates["tScore"] ?: "0").ifBlank { "0" }.toInt(), 
-                leverageScore = (indicatorStates["lScore"] ?: "0").ifBlank { "0" }.toInt(), 
+                tenantScore = parseBR(indicatorStates["tScore"] ?: "0").toInt(), 
+                leverageScore = parseBR(indicatorStates["lScore"] ?: "0").toInt(), 
                 avgDailyVolume = parseBR(indicatorStates["vol"] ?: "0"), 
                 aum = parseBR(indicatorStates["aum"] ?: "0")
             )
@@ -1566,7 +1638,7 @@ fun ManualEditor(data: AssetData, score: Double, onSave: (AssetData) -> Unit, on
                 trackingError = parseBR(indicatorStates["te"] ?: "0")/100, 
                 avgDailyVolume = parseBR(indicatorStates["vol"] ?: "0"), 
                 aum = parseBR(indicatorStates["aum"] ?: "0"), 
-                numberOfHoldings = (indicatorStates["hold"] ?: "0").ifBlank { "0" }.toInt()
+                numberOfHoldings = parseBR(indicatorStates["hold"] ?: "0").toInt()
             )
             is AssetData.Bdr -> data.copy(
                 name = nameState, 
