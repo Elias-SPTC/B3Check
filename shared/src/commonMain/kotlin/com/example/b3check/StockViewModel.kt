@@ -5,7 +5,6 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-import kotlin.math.sqrt
 
 class StockViewModel(private val db: AssetDataSource) : ViewModel() {
 
@@ -109,7 +108,7 @@ class StockViewModel(private val db: AssetDataSource) : ViewModel() {
                     }, calculateScoreForAsset(asset))
                     _aiStatus.value = "Erro na IA"
                 }
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 _aiStatus.value = "Erro na IA"
             }
         }
@@ -363,16 +362,21 @@ class StockViewModel(private val db: AssetDataSource) : ViewModel() {
         }
     }
 
-    fun researchAllMarketScores() {
+    fun researchAllMarketScores(onComplete: ((updatedCount: Int, totalCount: Int) -> Unit)? = null) {
         if (geminiApiKey.isBlank()) {
             _aiStatus.value = "Chave Ausente"
+            onComplete?.invoke(0, 0)
             return
         }
         _aiStatus.value = "Iniciando Varredura..."
         viewModelScope.launch {
             try {
                 val fullList = db.getAllAssets()
-                if (fullList.isEmpty()) return@launch
+                if (fullList.isEmpty()) {
+                    _aiStatus.value = "Pronto"
+                    onComplete?.invoke(0, 0)
+                    return@launch
+                }
                 
                 // Limpeza Global Inicial Obrigatória
                 fullList.forEach { a ->
@@ -386,7 +390,7 @@ class StockViewModel(private val db: AssetDataSource) : ViewModel() {
                 }
                 loadAllAssets()
 
-                // Lotes menores (5 ativos) para garantir a integridade da tabela solicitada
+                var successCount = 0
                 val chunks = fullList.chunked(5)
                 chunks.forEachIndexed { idx, chunk ->
                     _aiStatus.value = "Pesquisando lote ${idx + 1}/${chunks.size}..."
@@ -404,6 +408,7 @@ class StockViewModel(private val db: AssetDataSource) : ViewModel() {
                             val s = m?.groupValues?.get(1)?.replace(",", ".")?.toDoubleOrNull() ?: 0.0
                             
                             if (s in 0.1..10.0) {
+                                successCount++
                                 val up = when(a) {
                                     is AssetData.Stock -> a.copy(marketScore = s)
                                     is AssetData.Fii -> a.copy(marketScore = s)
@@ -415,14 +420,15 @@ class StockViewModel(private val db: AssetDataSource) : ViewModel() {
                                 db.saveAsset(up)
                             }
                         }
-                        // Recarrega lote por lote para feedback visual real
                         loadAllAssets()
                     }
-                    kotlinx.coroutines.delay(2000)
+                    kotlinx.coroutines.delay(1000)
                 }
-                _aiStatus.value = "Varredura Concluída"
-            } catch (e: Exception) {
+                _aiStatus.value = "Pronto"
+                onComplete?.invoke(successCount, fullList.size)
+            } catch (_: Exception) {
                 _aiStatus.value = "Erro na Varredura"
+                onComplete?.invoke(0, 0)
             }
         }
     }
@@ -506,10 +512,8 @@ class StockViewModel(private val db: AssetDataSource) : ViewModel() {
                 if (isFilled("hold", data.numberOfHoldings.toDouble())) { val m = if (data.numberOfHoldings > 50) 1.0 else if (data.numberOfHoldings < 20) -1.0 else 0.0; indicatorResults.add(Triple("Diversificação", 4.0, m)) }
             }
             is AssetData.Bdr -> {
-                if (data is AssetData.Bdr) {
-                    if (isFilled("dy", data.dividendYield)) { val m = if (data.dividendYield > 0.02) 1.0 else -1.0; indicatorResults.add(Triple("Dividendos", 5.0, m)) }
-                    val p = if(data.parity=="1:1") 1.0 else 0.0; indicatorResults.add(Triple("Paridade", 5.0, p))
-                }
+                if (isFilled("dy", data.dividendYield)) { val m = if (data.dividendYield > 0.02) 1.0 else -1.0; indicatorResults.add(Triple("Dividendos", 5.0, m)) }
+                val p = if (data.parity == "1:1") 1.0 else 0.0; indicatorResults.add(Triple("Paridade", 5.0, p))
             }
         }
 

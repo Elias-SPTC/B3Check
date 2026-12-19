@@ -59,14 +59,14 @@ fun MainContainer(
                 NavigationBarItem(
                     selected = currentTab == 0,
                     onClick = { currentTab = 0 },
-                    icon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    label = { Text("Análise", fontSize = 10.sp) }
+                    icon = { Icon(Icons.AutoMirrored.Filled.List, contentDescription = null) },
+                    label = { Text("Ativos", fontSize = 10.sp) }
                 )
                 NavigationBarItem(
                     selected = currentTab == 1,
                     onClick = { currentTab = 1 },
-                    icon = { Icon(Icons.AutoMirrored.Filled.List, contentDescription = null) },
-                    label = { Text("Ativos", fontSize = 10.sp) }
+                    icon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    label = { Text("Análise", fontSize = 10.sp) }
                 )
                 NavigationBarItem(
                     selected = currentTab == 2,
@@ -96,7 +96,7 @@ fun MainContainer(
         }
     ) { innerPadding ->
         Column(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
-            if (currentTab in 1..4) {
+            if (currentTab == 0 || currentTab in 2..4) {
                 ScrollableTabRow(
                     selectedTabIndex = selectedFilterIndex,
                     edgePadding = 16.dp,
@@ -116,8 +116,8 @@ fun MainContainer(
             
             Box(modifier = Modifier.weight(1f)) {
                 when (currentTab) {
-                    0 -> StockAnalysisScreen(viewModel)
-                    1 -> AssetListScreen(viewModel, onAssetClick = { currentTab = 0 }, onExport, onImport, onImportB3, currentFilter)
+                    0 -> AssetListScreen(viewModel, onAssetClick = { currentTab = 1 }, onExport, onImport, onImportB3, currentFilter)
+                    1 -> StockAnalysisScreen(viewModel)
                     2 -> PortfolioBalanceScreen(viewModel, currentFilter)
                     3 -> RecommendationsScreen(viewModel, currentFilter)
                     4 -> InvestScreen(viewModel, currentFilter)
@@ -286,6 +286,7 @@ fun AssetListScreen(
     var showExportSuccess by rememberSaveable { mutableStateOf(false) }
     var importDataPending by remember { mutableStateOf<String?>(null) }
     var b3SummaryPending by remember { mutableStateOf<B3ImportSummary?>(null) }
+    var showResearchSummary by rememberSaveable { mutableStateOf<Pair<Int, Int>?>(null) }
 
     LaunchedEffect(Unit) {
         viewModel.loadAllAssets()
@@ -495,6 +496,32 @@ fun AssetListScreen(
         )
     }
 
+    if (showResearchSummary != null) {
+        val (updated, total) = showResearchSummary!!
+        AlertDialog(
+            onDismissRequest = { showResearchSummary = null },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Public, null, tint = Color(0xFFE65100), modifier = Modifier.size(24.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Pesquisa de Mercado", color = MaterialTheme.colorScheme.onSurface)
+                }
+            },
+            text = {
+                Text(
+                    "✅ Varredura de mercado concluída com sucesso!\n\nForam atualizadas as notas de consenso do mercado para $updated de $total ativo(s) da carteira.",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                Button(onClick = { showResearchSummary = null }) {
+                    Text("Fechar")
+                }
+            }
+        )
+    }
+
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column {
@@ -503,15 +530,66 @@ fun AssetListScreen(
                     Text(status, fontSize = 11.sp, color = Color(0xFFE65100), fontWeight = FontWeight.Bold)
                 }
             }
-            Row {
-                IconButton(onClick = { onImportB3 { bytes, _ -> viewModel.importB3File(bytes) { summary -> b3SummaryPending = summary } } }) {
-                    Icon(Icons.Default.CloudUpload, contentDescription = "Importar B3 (Excel/CSV)", tint = Color(0xFF1E88E5))
+            var showOverflowMenu by remember { mutableStateOf(false) }
+            Box {
+                IconButton(onClick = { showOverflowMenu = true }) {
+                    Icon(Icons.Default.MoreVert, contentDescription = "Mais opções", tint = MaterialTheme.colorScheme.onSurface)
                 }
-                IconButton(onClick = { onImport { importDataPending = it } }) { Icon(Icons.Default.Restore, null, tint = MaterialTheme.colorScheme.onSurface) }
-                IconButton(onClick = { viewModel.researchAllMarketScores() }) { Icon(Icons.Default.Public, null, tint = Color(0xFFE65100)) }
-                IconButton(onClick = { showIntegrityReport = true }) { Icon(Icons.Default.List, null, tint = Color(0xFFE65100)) }
-                IconButton(onClick = { viewModel.recalculateAllScores(); showRecalcSuccess = true }) { Icon(Icons.Default.Science, null, tint = MaterialTheme.colorScheme.primary) }
-                IconButton(onClick = { onExport(viewModel.exportBackup(), "${viewModel.getCurrentDate()}-B3Check.json"); showExportSuccess = true }) { Icon(Icons.Default.Share, null, tint = MaterialTheme.colorScheme.onSurface) }
+                DropdownMenu(
+                    expanded = showOverflowMenu,
+                    onDismissRequest = { showOverflowMenu = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Importar B3 (Excel/CSV)", fontSize = 13.sp) },
+                        leadingIcon = { Icon(Icons.Default.CloudUpload, contentDescription = null, tint = Color(0xFF1E88E5)) },
+                        onClick = {
+                            showOverflowMenu = false
+                            onImportB3 { bytes, _ -> viewModel.importB3File(bytes) { summary -> b3SummaryPending = summary } }
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Restaurar Backup (JSON)", fontSize = 13.sp) },
+                        leadingIcon = { Icon(Icons.Default.Restore, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface) },
+                        onClick = {
+                            showOverflowMenu = false
+                            onImport { importDataPending = it }
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Pesquisa de Mercado (Internet/IA)", fontSize = 13.sp) },
+                        leadingIcon = { Icon(Icons.Default.Public, contentDescription = null, tint = Color(0xFFE65100)) },
+                        onClick = {
+                            showOverflowMenu = false
+                            viewModel.researchAllMarketScores { updated, total -> showResearchSummary = Pair(updated, total) }
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Relatório de Integridade", fontSize = 13.sp) },
+                        leadingIcon = { Icon(Icons.Default.List, contentDescription = null, tint = Color(0xFFE65100)) },
+                        onClick = {
+                            showOverflowMenu = false
+                            showIntegrityReport = true
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Recalcular Notas Internas", fontSize = 13.sp) },
+                        leadingIcon = { Icon(Icons.Default.Science, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                        onClick = {
+                            showOverflowMenu = false
+                            viewModel.recalculateAllScores()
+                            showRecalcSuccess = true
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Exportar Backup (JSON)", fontSize = 13.sp) },
+                        leadingIcon = { Icon(Icons.Default.Share, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface) },
+                        onClick = {
+                            showOverflowMenu = false
+                            onExport(viewModel.exportBackup(), "${viewModel.getCurrentDate()}-B3Check.json")
+                            showExportSuccess = true
+                        }
+                    )
+                }
             }
         }
         Spacer(modifier = Modifier.height(16.dp))

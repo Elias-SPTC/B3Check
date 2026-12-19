@@ -6,8 +6,13 @@ private val BR_LOCALE = Locale("pt", "BR")
 
 // Utilitários de formatação brasileiros
 fun formatBR(v: Double, emptyIfZero: Boolean = false): String {
+    if (v.isNaN() || v.isInfinite()) return if (emptyIfZero) "" else "0,00"
     if (emptyIfZero && v == 0.0) return ""
-    return String.format(BR_LOCALE, "%,.2f", v)
+    return try {
+        String.format(BR_LOCALE, "%,.2f", v)
+    } catch (e: Exception) {
+        if (emptyIfZero) "" else "0,00"
+    }
 }
 
 /**
