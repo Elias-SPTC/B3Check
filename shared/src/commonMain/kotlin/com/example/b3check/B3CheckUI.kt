@@ -1667,7 +1667,9 @@ fun ManualEditor(data: AssetData, score: Double, onSave: (AssetData) -> Unit, on
                 tenantScore = parseBR(indicatorStates["tScore"] ?: "0").toInt(), 
                 leverageScore = parseBR(indicatorStates["lScore"] ?: "0").toInt(), 
                 avgDailyVolume = parseBR(indicatorStates["vol"] ?: "0"), 
-                aum = parseBR(indicatorStates["aum"] ?: "0")
+                aum = parseBR(indicatorStates["aum"] ?: "0"),
+                managementFee = parseBR(indicatorStates["mFee"] ?: "0")/100,
+                managementType = indicatorStates["mType"] ?: "Ativa"
             )
             is AssetData.Etf -> data.copy(
                 name = nameState, 
