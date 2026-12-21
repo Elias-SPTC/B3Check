@@ -152,8 +152,24 @@ class StockViewModel(private val db: AssetDataSource) : ViewModel() {
             val baseInfo = "Vlr Total: R$ ${formatBR(totalValue)}, Preço: ${formatBR(asset.currentPrice)}, Score Motor: ${formatBR(scoreMotor)}, Nota Manual: ${formatBR(asset.userScore)} (Prioridade: ${if(asset.userScorePriority) "Sim" else "Não"}, Média: ${if(asset.userScoreAverage) "Sim" else "Não"})"
 
             val details = when(asset) {
-                is AssetData.Stock -> "Setor: ${asset.sector}/${asset.subSector}, ROE: ${formatBR(asset.roe*100)}%, Dív. Líq./Ebitda: ${formatBR(asset.debtToEbitda)}, P/L: ${formatBR(asset.pl)}, P/VP: ${formatBR(asset.pvp)}, DY: ${formatBR(asset.dividendYield*100)}%, DY5a: ${formatBR(asset.dividendYield5Years*100)}%, Payout: ${formatBR(asset.payout*100)}%, CAGR Lucro: ${formatBR(asset.cagrProfit5Years*100)}%, Vol: ${formatSmart(asset.avgDailyVolume)}, Patr: ${formatSmart(asset.netEquity)}, Bazin: ${formatBR(asset.bazinPrice)}, Graham: ${formatBR(asset.grahamPrice)}"
-                is AssetData.Fii -> "Setor: ${asset.sector}, Vacância: ${formatBR(asset.vacancy*100)}%, P/VP: ${formatBR(asset.pvp)}, DY12m: ${formatBR(asset.yield12m*100)}%, DY5a: ${formatBR(asset.avgYield5Years*100)}%, Imóveis: ${asset.propertyCount}, Gestão: ${asset.managementType}, Nota Inquilino: ${asset.tenantScore}/5, Nota Alavancagem: ${asset.leverageScore}/5, WALT: ${asset.weightedLeaseTerm} anos, Taxa Adm: ${formatBR(asset.managementFee*100)}%, Vol: ${formatSmart(asset.avgDailyVolume)}, PL: ${formatSmart(asset.aum)}"
+                is AssetData.Stock -> {
+                    val kind = classifyStock(asset.sector, asset.subSector)
+                    val base = "Setor: ${asset.sector}/${asset.subSector}, ROE: ${formatBR(asset.roe*100)}%, P/L: ${formatBR(asset.pl)}, P/VP: ${formatBR(asset.pvp)}, DY: ${formatBR(asset.dividendYield*100)}%, DY5a: ${formatBR(asset.dividendYield5Years*100)}%, Payout: ${formatBR(asset.payout*100)}%, CAGR Lucro: ${formatBR(asset.cagrProfit5Years*100)}%, Vol: ${formatSmart(asset.avgDailyVolume)}, Patr: ${formatSmart(asset.netEquity)}, Bazin: ${formatBR(asset.bazinPrice)}, Graham: ${formatBR(asset.grahamPrice)}"
+                    when (kind) {
+                        StockKind.BANK -> "$base, Basileia: ${formatBR(asset.baselIndex*100)}%, Inadimplência: ${formatBR(asset.defaultRate*100)}%, NIM: ${formatBR(asset.netInterestMargin*100)}%"
+                        StockKind.FINANCIAL -> base
+                        else -> "$base, Dív. Líq./Ebitda: ${formatBR(asset.debtToEbitda)}"
+                    }
+                }
+                is AssetData.Fii -> {
+                    val seg = classifyFii(asset.sector, asset.subSector)
+                    val base = "Setor: ${asset.sector}, P/VP: ${formatBR(asset.pvp)}, DY12m: ${formatBR(asset.yield12m*100)}%, DY5a: ${formatBR(asset.avgYield5Years*100)}%, Gestão: ${asset.managementType}, Nota Alavancagem: ${asset.leverageScore}/5, Taxa Adm: ${formatBR(asset.managementFee*100)}%, Vol: ${formatSmart(asset.avgDailyVolume)}, PL: ${formatSmart(asset.aum)}"
+                    if (fiiHasPropertyMetrics(seg)) {
+                        "$base, Vacância: ${formatBR(asset.vacancy*100)}%, Imóveis: ${asset.propertyCount}, Nota Inquilino: ${asset.tenantScore}/5, WALT: ${asset.weightedLeaseTerm} anos, Cap Rate: ${formatBR(asset.capRate*100)}%"
+                    } else {
+                        base
+                    }
+                }
                 is AssetData.Etf -> "Taxa: ${formatBR(asset.adminFee*100)}%, Tracking Error: ${formatBR(asset.trackingError*100)}%, Holdings: ${asset.numberOfHoldings}, PL: ${formatSmart(asset.aum)}, Vol: ${formatSmart(asset.avgDailyVolume)}"
                 is AssetData.Bdr -> "DY: ${formatBR(asset.dividendYield*100)}%, Paridade: ${asset.parity}, Preço: ${formatBR(asset.currentPrice)}"
             }
@@ -219,34 +235,37 @@ class StockViewModel(private val db: AssetDataSource) : ViewModel() {
         val sources = data.fieldSources?.toMutableMap() ?: mutableMapOf()
         val sanitized = when (data) {
             is AssetData.Stock -> {
-                val sub = data.subSector.trim().lowercase()
-                val isBank = sub.contains("banco")
-                val isInsurance = sub.contains("seguradora")
-                val isHolding = sub.contains("holding")
-                val isFinancial = isBank || isInsurance || isHolding
-                
+                val kind = classifyStock(data.sector, data.subSector)
+                val isBank = kind == StockKind.BANK
+                val isFinancial = isFinancialStock(kind)
+
                 var current = data
-                if (!isBank && data.baselIndex != 0.0) { 
-                    current = current.copy(baselIndex = 0.0)
-                    sources.remove("basel")
+                // Basileia, inadimplência e NIM (margem financeira) são métricas exclusivas de bancos
+                if (!isBank) {
+                    if (current.baselIndex != 0.0) { current = current.copy(baselIndex = 0.0); sources.remove("basel") }
+                    if (current.defaultRate != 0.0) { current = current.copy(defaultRate = 0.0); sources.remove("def") }
+                    if (current.netInterestMargin != 0.0) { current = current.copy(netInterestMargin = 0.0); sources.remove("nim") }
                 }
+                // Instituições financeiras não usam métricas de dívida tradicionais nem margem líquida
                 if (isFinancial) {
-                    if (data.debtToEbitda != 0.0) { current = current.copy(debtToEbitda = 0.0); sources.remove("deEbitda") }
-                    if (data.debtToEquity != 0.0) { current = current.copy(debtToEquity = 0.0); sources.remove("de") }
-                    if (data.cagrRevenue5Years != 0.0) { current = current.copy(cagrRevenue5Years = 0.0); sources.remove("cRec") }
+                    if (current.debtToEbitda != 0.0) { current = current.copy(debtToEbitda = 0.0); sources.remove("deEbitda") }
+                    if (current.debtToEquity != 0.0) { current = current.copy(debtToEquity = 0.0); sources.remove("de") }
+                    if (current.cagrRevenue5Years != 0.0) { current = current.copy(cagrRevenue5Years = 0.0); sources.remove("cRec") }
+                    if (current.netMargin != 0.0) { current = current.copy(netMargin = 0.0); sources.remove("ml") }
                 }
                 current
             }
             is AssetData.Fii -> {
-                val isPapel = data.sector.lowercase().contains("papel")
-                if (isPapel) {
+                val segment = classifyFii(data.sector, data.subSector)
+                if (fiiHasPropertyMetrics(segment)) {
+                    sources.remove("mLev")
+                    data.copy(leverageValue = 0.0)
+                } else {
+                    // Papel/FOF/Híbrido/Fiagro não possuem métricas patrimoniais de imóveis
                     sources.remove("vac"); sources.remove("prop")
                     sources.remove("walt"); sources.remove("tScore")
                     sources.remove("mLev")
-                    data.copy(vacancy = 0.0, propertyCount = 0, weightedLeaseTerm = 0.0, tenantScore = 0, leverageValue = 0.0)
-                } else {
-                    sources.remove("mLev")
-                    data.copy(leverageValue = 0.0)
+                    data.copy(vacancy = 0.0, propertyCount = 0, weightedLeaseTerm = 0.0, tenantScore = 0, capRate = 0.0, leverageValue = 0.0)
                 }
             }
             else -> data
@@ -440,20 +459,31 @@ class StockViewModel(private val db: AssetDataSource) : ViewModel() {
 
         when (data) {
             is AssetData.Stock -> {
-                val sub = data.subSector.trim().lowercase()
-                val isBank = sub.contains("banco")
-                val isFinancial = isBank || sub.contains("seguradora") || sub.contains("holding")
-                val isUtility = data.sector.lowercase().contains("utilidade") || data.sector.lowercase().contains("pública") || sub.contains("elétrica")
-                
+                val kind = classifyStock(data.sector, data.subSector)
+                val isBank = kind == StockKind.BANK
+                val isFinancial = isFinancialStock(kind)
+                val isUtility = kind == StockKind.UTILITY
+                val isCommodity = kind == StockKind.COMMODITY
+
                 if (isFilled("roe", data.roe)) {
-                    val w = if (isFinancial) 3.0 else 2.5
-                    val meta = if (isFinancial) 0.15 else if (isUtility) 0.10 else 0.14
+                    val w = if (isCommodity) 1.5 else if (isFinancial) 3.0 else 2.5
+                    val meta = if (isFinancial) 0.15 else if (isUtility) 0.10 else if (isCommodity) 0.12 else 0.14
                     val m = if (data.roe >= meta) 1.0 else if (data.roe < meta * 0.6) -1.0 else 0.0
                     indicatorResults.add(Triple("ROE: ${formatBR(data.roe*100)}%", w, m))
                 }
-                if (isBank && isFilled("basel", data.baselIndex)) {
-                    val m = if (data.baselIndex >= 0.14) 1.0 else if (data.baselIndex < 0.11) -1.0 else 0.0
-                    indicatorResults.add(Triple("Basileia", 2.0, m))
+                if (isBank) {
+                    if (isFilled("basel", data.baselIndex)) {
+                        val m = if (data.baselIndex >= 0.14) 1.0 else if (data.baselIndex < 0.11) -1.0 else 0.0
+                        indicatorResults.add(Triple("Basileia", 2.0, m))
+                    }
+                    if (isFilled("def", data.defaultRate)) {
+                        val m = if (data.defaultRate <= 0.03) 1.0 else if (data.defaultRate > 0.06) -1.0 else 0.0
+                        indicatorResults.add(Triple("Inadimplência", 2.0, m))
+                    }
+                    if (isFilled("nim", data.netInterestMargin)) {
+                        val m = if (data.netInterestMargin >= 0.12) 1.0 else if (data.netInterestMargin < 0.06) -1.0 else 0.0
+                        indicatorResults.add(Triple("NIM (Margem Financeira)", 1.5, m))
+                    }
                 } else if (!isFinancial) {
                     val limit = if (isUtility) 4.5 else 3.0
                     if (isFilled("deEbitda", data.debtToEbitda)) {
@@ -465,26 +495,38 @@ class StockViewModel(private val db: AssetDataSource) : ViewModel() {
                         indicatorResults.add(Triple("Dív. Líq. / Patrimônio", 1.0, m))
                     }
                 }
-                if (isBank || isFilled("ml", data.netMargin)) {
-                    val m = if (data.netMargin > 0.12 || isBank) 1.0 else if (data.netMargin < 0.05) -1.0 else 0.0
+                // Margem líquida não é adequada para instituições financeiras alavancadas
+                if (!isFinancial && isFilled("ml", data.netMargin)) {
+                    val m = if (data.netMargin > 0.12) 1.0 else if (data.netMargin < 0.05) -1.0 else 0.0
                     indicatorResults.add(Triple("Margem Líquida", 1.0, m))
                 }
                 if (isFilled("cLuc", data.cagrProfit5Years)) {
                     val m = if (data.cagrProfit5Years >= 0.08) 1.0 else if (data.cagrProfit5Years < 0) -1.0 else 0.0
                     indicatorResults.add(Triple("CAGR Lucro (5a)", 1.0, m))
                 }
+                if (isFilled("payout", data.payout)) {
+                    val m = if (data.payout in 0.3..0.9) 1.0 else if (data.payout < 0.1 || data.payout > 1.0) -1.0 else 0.0
+                    indicatorResults.add(Triple("Payout", 1.0, m))
+                }
                 if (isFilled("pvp", data.pvp)) {
-                    val pvpLimit = if (isBank) 1.8 else 2.2
+                    val pvpLimit = if (isFinancial) 1.8 else if (isCommodity) 1.5 else 2.2
+                    val w = if (isCommodity) 1.5 else 1.0
                     val m = if (data.pvp in 0.1..pvpLimit) 1.0 else if (data.pvp > pvpLimit + 1.0) -1.0 else 0.0
-                    indicatorResults.add(Triple("Valuation (P/VP)", 1.0, m))
+                    indicatorResults.add(Triple("Valuation (P/VP)", w, m))
                 }
                 if (isFilled("dy", data.dividendYield)) {
                     val m = if (data.dividendYield >= 0.05) 1.0 else if (data.dividendYield < 0.02) -1.0 else 0.0
                     indicatorResults.add(Triple("Dividend Yield", 1.0, m))
                 }
+                if (isFilled("vol", data.avgDailyVolume)) {
+                    val m = if (data.avgDailyVolume >= 1_000_000) 1.0 else if (data.avgDailyVolume < 100_000) -1.0 else 0.0
+                    indicatorResults.add(Triple("Liquidez", 1.0, m))
+                }
             }
             is AssetData.Fii -> {
-                val isPapel = data.sector.lowercase().contains("papel")
+                val segment = classifyFii(data.sector, data.subSector)
+                val hasProperty = fiiHasPropertyMetrics(segment)
+                val isPapel = segment == FiiSegment.PAPEL
                 if (isFilled("pvp", data.pvp)) {
                     val limit = if (isPapel) 1.03 else 1.08
                     val m = if (data.pvp <= limit) 1.0 else if (data.pvp > limit + 0.15) -1.0 else 0.0
@@ -494,7 +536,11 @@ class StockViewModel(private val db: AssetDataSource) : ViewModel() {
                     val m = if (data.yield12m >= 0.09) 1.0 else if (data.yield12m < 0.06) -1.0 else 0.0
                     indicatorResults.add(Triple("Yield 12m", 2.5, m))
                 }
-                if (sources.containsKey("tScore") || data.tenantScore > 0) {
+                if (isFilled("y5", data.avgYield5Years)) {
+                    val m = if (data.avgYield5Years >= 0.08) 1.0 else if (data.avgYield5Years < 0.05) -1.0 else 0.0
+                    indicatorResults.add(Triple("Yield Médio 5a", 1.0, m))
+                }
+                if (hasProperty && (sources.containsKey("tScore") || data.tenantScore > 0)) {
                     val m = if (data.tenantScore >= 4) 1.0 else if (data.tenantScore <= 1) -1.0 else 0.0
                     indicatorResults.add(Triple("Inquilinos", 1.5, m))
                 }
@@ -502,18 +548,27 @@ class StockViewModel(private val db: AssetDataSource) : ViewModel() {
                     val m = if (data.leverageScore >= 4) 1.0 else if (data.leverageScore <= 1) -1.0 else 0.0
                     indicatorResults.add(Triple("Alavancagem", 1.5, m))
                 }
-                if (!isPapel) {
+                if (hasProperty) {
                     if (isFilled("vac", data.vacancy)) { val m = if (data.vacancy < 0.10) 1.0 else if (data.vacancy > 0.15) -1.0 else 0.0; indicatorResults.add(Triple("Vacância", 1.0, m)) }
                     if (isFilled("walt", data.weightedLeaseTerm)) { val m = if (data.weightedLeaseTerm >= 4.0) 1.0 else if (data.weightedLeaseTerm < 2.0) -1.0 else 0.0; indicatorResults.add(Triple("WALT", 1.0, m)) }
+                    if (isFilled("capRate", data.capRate)) { val m = if (data.capRate >= 0.07) 1.0 else if (data.capRate < 0.05) -1.0 else 0.0; indicatorResults.add(Triple("Cap Rate", 1.0, m)) }
+                }
+                if (isFilled("vol", data.avgDailyVolume)) {
+                    val m = if (data.avgDailyVolume >= 1_000_000) 1.0 else if (data.avgDailyVolume < 100_000) -1.0 else 0.0
+                    indicatorResults.add(Triple("Liquidez", 1.0, m))
                 }
             }
             is AssetData.Etf -> {
                 if (isFilled("aFee", data.adminFee)) { val m = if (data.adminFee <= 0.005) 1.0 else if (data.adminFee > 0.01) -1.0 else 0.0; indicatorResults.add(Triple("Taxa Adm", 6.0, m)) }
                 if (isFilled("hold", data.numberOfHoldings.toDouble())) { val m = if (data.numberOfHoldings > 50) 1.0 else if (data.numberOfHoldings < 20) -1.0 else 0.0; indicatorResults.add(Triple("Diversificação", 4.0, m)) }
+                if (isFilled("te", data.trackingError)) { val m = if (data.trackingError <= 0.005) 1.0 else if (data.trackingError > 0.02) -1.0 else 0.0; indicatorResults.add(Triple("Tracking Error", 1.5, m)) }
+                if (isFilled("aum", data.aum)) { val m = if (data.aum >= 1_000_000_000) 1.0 else if (data.aum < 100_000_000) -1.0 else 0.0; indicatorResults.add(Triple("Patrimônio", 1.0, m)) }
+                if (isFilled("vol", data.avgDailyVolume)) { val m = if (data.avgDailyVolume >= 1_000_000) 1.0 else if (data.avgDailyVolume < 100_000) -1.0 else 0.0; indicatorResults.add(Triple("Liquidez", 1.0, m)) }
             }
             is AssetData.Bdr -> {
                 if (isFilled("dy", data.dividendYield)) { val m = if (data.dividendYield > 0.02) 1.0 else -1.0; indicatorResults.add(Triple("Dividendos", 5.0, m)) }
                 val p = if (data.parity == "1:1") 1.0 else 0.0; indicatorResults.add(Triple("Paridade", 5.0, p))
+                if (isFilled("vol", data.avgDailyVolume)) { val m = if (data.avgDailyVolume >= 1_000_000) 1.0 else if (data.avgDailyVolume < 100_000) -1.0 else 0.0; indicatorResults.add(Triple("Liquidez", 1.0, m)) }
             }
         }
 

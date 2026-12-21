@@ -46,7 +46,7 @@ class MockAssetRepository : AssetRepository {
     }
 
     private fun getMockFii(t: String) = AssetData.Fii(
-        ticker = t, name = "Fundo Imobiliário Mock", currentPrice = 110.0, sector = "Papel",
+        ticker = t, name = "Fundo Imobiliário Mock", currentPrice = 110.0, sector = "Tijolo",
         pvp = 0.99, vacancy = 0.02, yield12m = 0.11, ffoMargin = 0.9,
         multiProperty = true, multiTenant = true, capRate = 0.12,
         weightedLeaseTerm = 4.5, managementFee = 0.008, propertyCount = 12, aum = 2_000_000_000.0

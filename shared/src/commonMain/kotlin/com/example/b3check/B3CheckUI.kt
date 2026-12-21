@@ -1447,39 +1447,37 @@ fun ManualEditor(data: AssetData, score: Double, onSave: (AssetData) -> Unit, on
         indicatorStates["uScore"] = formatBR(data.userScore, true)
         
         val fields = if (data is AssetData.Stock) {
-            val sub = subSectorState.lowercase()
-            val isBank = sub.contains("banco")
-            val isInsurance = sub.contains("seguradora")
-            val isHolding = sub.contains("holding")
-            
-            mutableListOf("lpa", "vpa", "roe", "dy", "dy5", "ml", "pl", "pvp", "payout", "vol", "netEquity").apply {
-                if (!isBank && !isInsurance && !isHolding) { add("de"); add("deEbitda"); add("cRec") }
-                if (!isBank) { add("cLuc") }
-                if (isBank) { add("basel") }
+            val kind = classifyStock(sectorState, subSectorState)
+            val isFinancial = isFinancialStock(kind)
+            val isBank = kind == StockKind.BANK
+
+            mutableListOf("lpa", "vpa", "roe", "dy", "dy5", "pl", "pvp", "payout", "cLuc", "vol", "netEquity").apply {
+                if (!isFinancial) { add("de"); add("deEbitda"); add("cRec"); add("ml") }
+                if (isBank) { add("basel"); add("def"); add("nim") }
                 add("graham"); add("bazin")
             }
         } else if (data is AssetData.Fii) {
-            val isPapel = sectorState.lowercase().contains("papel")
-            mutableListOf("pvp", "y12", "y5", "vol", "aum", "mFee", "mLev", "mType", "lScore").apply {
-                if (!isPapel) { add("vac"); add("prop"); add("walt"); add("tScore") }
+            val seg = classifyFii(sectorState, subSectorState)
+            mutableListOf("pvp", "y12", "y5", "vol", "aum", "mFee", "mType", "lScore").apply {
+                if (fiiHasPropertyMetrics(seg)) { add("vac"); add("prop"); add("walt"); add("tScore"); add("capRate") }
             }
         } else if (data is AssetData.Etf) {
             listOf("aFee", "te", "vol", "hold", "aum")
         } else if (data is AssetData.Bdr) {
-            listOf("dy", "par")
+            listOf("dy", "par", "vol")
         } else emptyList()
 
         fields.forEach { f -> sourceStates[f] = data.fieldSources?.get(f) }
         indicatorStates["cotas"] = formatBR(data.sharesCount, true)
 
         if (data is AssetData.Stock) {
-            indicatorStates["lpa"] = formatSmart(data.lpa, true); indicatorStates["vpa"] = formatSmart(data.vpa, true); indicatorStates["roe"] = formatBR(data.roe * 100, true); indicatorStates["dy"] = formatBR(data.dividendYield * 100, true); indicatorStates["dy5"] = formatBR(data.dividendYield5Years * 100, true); indicatorStates["de"] = formatSmart(data.debtToEquity, true); indicatorStates["deEbitda"] = formatSmart(data.debtToEbitda, true); indicatorStates["ml"] = formatBR(data.netMargin * 100, true); indicatorStates["pl"] = formatSmart(data.pl, true); indicatorStates["pvp"] = formatSmart(data.pvp, true); indicatorStates["payout"] = formatBR(data.payout * 100, true); indicatorStates["basel"] = formatBR(data.baselIndex * 100, true); indicatorStates["graham"] = formatSmart(data.grahamPrice, true); indicatorStates["bazin"] = formatSmart(data.bazinPrice, true); indicatorStates["cLuc"] = formatBR(data.cagrProfit5Years * 100, true); indicatorStates["cRec"] = formatBR(data.cagrRevenue5Years * 100, true); indicatorStates["vol"] = formatSmart(data.avgDailyVolume, true); indicatorStates["netEquity"] = formatSmart(data.netEquity, true)
+            indicatorStates["lpa"] = formatSmart(data.lpa, true); indicatorStates["vpa"] = formatSmart(data.vpa, true); indicatorStates["roe"] = formatBR(data.roe * 100, true); indicatorStates["dy"] = formatBR(data.dividendYield * 100, true); indicatorStates["dy5"] = formatBR(data.dividendYield5Years * 100, true); indicatorStates["de"] = formatSmart(data.debtToEquity, true); indicatorStates["deEbitda"] = formatSmart(data.debtToEbitda, true); indicatorStates["ml"] = formatBR(data.netMargin * 100, true); indicatorStates["pl"] = formatSmart(data.pl, true); indicatorStates["pvp"] = formatSmart(data.pvp, true); indicatorStates["payout"] = formatBR(data.payout * 100, true); indicatorStates["basel"] = formatBR(data.baselIndex * 100, true); indicatorStates["def"] = formatBR(data.defaultRate * 100, true); indicatorStates["nim"] = formatBR(data.netInterestMargin * 100, true); indicatorStates["graham"] = formatSmart(data.grahamPrice, true); indicatorStates["bazin"] = formatSmart(data.bazinPrice, true); indicatorStates["cLuc"] = formatBR(data.cagrProfit5Years * 100, true); indicatorStates["cRec"] = formatBR(data.cagrRevenue5Years * 100, true); indicatorStates["vol"] = formatSmart(data.avgDailyVolume, true); indicatorStates["netEquity"] = formatSmart(data.netEquity, true)
         } else if (data is AssetData.Fii) {
-            indicatorStates["pvp"] = formatSmart(data.pvp, true); indicatorStates["vac"] = formatBR(data.vacancy * 100, true); indicatorStates["y12"] = formatBR(data.yield12m * 100, true); indicatorStates["y5"] = formatBR(data.avgYield5Years * 100, true); indicatorStates["vol"] = formatSmart(data.avgDailyVolume, true); indicatorStates["prop"] = data.propertyCount.toString(); indicatorStates["aum"] = formatSmart(data.aum, true); indicatorStates["mFee"] = formatBR(data.managementFee * 100, true); indicatorStates["walt"] = formatSmart(data.weightedLeaseTerm, true); indicatorStates["mLev"] = formatBR(data.leverageValue * 100, true); indicatorStates["mType"] = data.managementType; indicatorStates["tScore"] = data.tenantScore.toString(); indicatorStates["lScore"] = data.leverageScore.toString()
+            indicatorStates["pvp"] = formatSmart(data.pvp, true); indicatorStates["vac"] = formatBR(data.vacancy * 100, true); indicatorStates["y12"] = formatBR(data.yield12m * 100, true); indicatorStates["y5"] = formatBR(data.avgYield5Years * 100, true); indicatorStates["vol"] = formatSmart(data.avgDailyVolume, true); indicatorStates["prop"] = data.propertyCount.toString(); indicatorStates["aum"] = formatSmart(data.aum, true); indicatorStates["mFee"] = formatBR(data.managementFee * 100, true); indicatorStates["walt"] = formatSmart(data.weightedLeaseTerm, true); indicatorStates["capRate"] = formatBR(data.capRate * 100, true); indicatorStates["mLev"] = formatBR(data.leverageValue * 100, true); indicatorStates["mType"] = data.managementType; indicatorStates["tScore"] = data.tenantScore.toString(); indicatorStates["lScore"] = data.leverageScore.toString()
         } else if (data is AssetData.Etf) {
             indicatorStates["aFee"] = formatBR(data.adminFee * 100, true); indicatorStates["te"] = formatBR(data.trackingError * 100, true); indicatorStates["vol"] = formatSmart(data.avgDailyVolume, true); indicatorStates["hold"] = data.numberOfHoldings.toString(); indicatorStates["aum"] = formatSmart(data.aum, true)
         } else if (data is AssetData.Bdr) {
-            indicatorStates["dy"] = formatBR(data.dividendYield * 100, true); indicatorStates["par"] = data.parity
+            indicatorStates["dy"] = formatBR(data.dividendYield * 100, true); indicatorStates["par"] = data.parity; indicatorStates["vol"] = formatSmart(data.avgDailyVolume, true)
         }
     }
 
@@ -1515,28 +1513,28 @@ fun ManualEditor(data: AssetData, score: Double, onSave: (AssetData) -> Unit, on
         }
         Spacer(modifier = Modifier.height(8.dp))
         if (data is AssetData.Stock) {
-            val isBank = subSectorState.lowercase().contains("banco")
-            val isInsurance = subSectorState.lowercase().contains("seguradora")
-            val isHolding = subSectorState.lowercase().contains("holding")
+            val kind = classifyStock(sectorState, subSectorState)
+            val isFinancial = isFinancialStock(kind)
+            val isBank = kind == StockKind.BANK
 
             EditRow("LPA", indicatorStates["lpa"] ?: "", true, sourceStates["lpa"]) { indicatorStates["lpa"] = it; sourceStates["lpa"] = FieldSource.USER }
             EditRow("VPA", indicatorStates["vpa"] ?: "", true, sourceStates["vpa"]) { indicatorStates["vpa"] = it; sourceStates["vpa"] = FieldSource.USER }
             EditRow("P/L", indicatorStates["pl"] ?: "", true, sourceStates["pl"]) { indicatorStates["pl"] = it; sourceStates["pl"] = FieldSource.USER }
             EditRow("P/VP", indicatorStates["pvp"] ?: "", true, sourceStates["pvp"]) { indicatorStates["pvp"] = it; sourceStates["pvp"] = FieldSource.USER }
             EditRow("ROE (%)", indicatorStates["roe"] ?: "", true, sourceStates["roe"]) { indicatorStates["roe"] = it; sourceStates["roe"] = FieldSource.USER }
-            EditRow("Margem (%)", indicatorStates["ml"] ?: "", true, sourceStates["ml"]) { indicatorStates["ml"] = it; sourceStates["ml"] = FieldSource.USER }
             
-            if (!isBank && !isInsurance && !isHolding) {
+            if (!isFinancial) {
+                EditRow("Margem (%)", indicatorStates["ml"] ?: "", true, sourceStates["ml"]) { indicatorStates["ml"] = it; sourceStates["ml"] = FieldSource.USER }
                 EditRow("Dív. Líq./Patr.", indicatorStates["de"] ?: "", true, sourceStates["de"]) { indicatorStates["de"] = it; sourceStates["de"] = FieldSource.USER }
                 EditRow("Dív. Líq./EBITDA", indicatorStates["deEbitda"] ?: "", true, sourceStates["deEbitda"]) { indicatorStates["deEbitda"] = it; sourceStates["deEbitda"] = FieldSource.USER }
                 EditRow("CAGR Rec. (%)", indicatorStates["cRec"] ?: "", true, sourceStates["cRec"]) { indicatorStates["cRec"] = it; sourceStates["cRec"] = FieldSource.USER }
             }
-            if (!isBank) {
-                EditRow("CAGR Lucro (%)", indicatorStates["cLuc"] ?: "", true, sourceStates["cLuc"]) { indicatorStates["cLuc"] = it; sourceStates["cLuc"] = FieldSource.USER }
-            }
+            EditRow("CAGR Lucro (%)", indicatorStates["cLuc"] ?: "", true, sourceStates["cLuc"]) { indicatorStates["cLuc"] = it; sourceStates["cLuc"] = FieldSource.USER }
             EditRow("Payout (%)", indicatorStates["payout"] ?: "", true, sourceStates["payout"]) { indicatorStates["payout"] = it; sourceStates["payout"] = FieldSource.USER }
             if (isBank) {
                 EditRow("Basileia (%)", indicatorStates["basel"] ?: "", true, sourceStates["basel"]) { indicatorStates["basel"] = it; sourceStates["basel"] = FieldSource.USER }
+                EditRow("Inadimplência (%)", indicatorStates["def"] ?: "", true, sourceStates["def"]) { indicatorStates["def"] = it; sourceStates["def"] = FieldSource.USER }
+                EditRow("NIM (%)", indicatorStates["nim"] ?: "", true, sourceStates["nim"]) { indicatorStates["nim"] = it; sourceStates["nim"] = FieldSource.USER }
             }
             EditRow("DY 12m (%)", indicatorStates["dy"] ?: "", true, sourceStates["dy"]) { indicatorStates["dy"] = it; sourceStates["dy"] = FieldSource.USER }
             EditRow("DY 5a (%)", indicatorStates["dy5"] ?: "", true, sourceStates["dy5"]) { indicatorStates["dy5"] = it; sourceStates["dy5"] = FieldSource.USER }
@@ -1545,16 +1543,18 @@ fun ManualEditor(data: AssetData, score: Double, onSave: (AssetData) -> Unit, on
             EditRow("Bazin", indicatorStates["bazin"] ?: "", true, sourceStates["bazin"]) { indicatorStates["bazin"] = it; sourceStates["bazin"] = FieldSource.USER }
             EditRow("Patrimônio", indicatorStates["netEquity"] ?: "", true, sourceStates["netEquity"]) { indicatorStates["netEquity"] = it; sourceStates["netEquity"] = FieldSource.USER }
         } else if (data is AssetData.Fii) {
-            val isPapel = sectorState.lowercase().contains("papel")
+            val seg = classifyFii(sectorState, subSectorState)
+            val hasProperty = fiiHasPropertyMetrics(seg)
             EditRow("P/VP", indicatorStates["pvp"] ?: "", true, sourceStates["pvp"]) { indicatorStates["pvp"] = it; sourceStates["pvp"] = FieldSource.USER }
             EditRow("DY 12m (%)", indicatorStates["y12"] ?: "", true, sourceStates["y12"]) { indicatorStates["y12"] = it; sourceStates["y12"] = FieldSource.USER }
             EditRow("DY Médio 5a (%)", indicatorStates["y5"] ?: "", true, sourceStates["y5"]) { indicatorStates["y5"] = it; sourceStates["y5"] = FieldSource.USER }
             EditRow("Vol. Diário", indicatorStates["vol"] ?: "", true, sourceStates["vol"]) { indicatorStates["vol"] = it; sourceStates["vol"] = FieldSource.USER }
             
-            if (!isPapel) {
+            if (hasProperty) {
                 EditRow("Vacância (%)", indicatorStates["vac"] ?: "", true, sourceStates["vac"]) { indicatorStates["vac"] = it; sourceStates["vac"] = FieldSource.USER }
                 EditRow("WALT (anos)", indicatorStates["walt"] ?: "", true, sourceStates["walt"]) { indicatorStates["walt"] = it; sourceStates["walt"] = FieldSource.USER }
                 EditRow("Qtd Imóveis", indicatorStates["prop"] ?: "", true, sourceStates["prop"]) { indicatorStates["prop"] = it; sourceStates["prop"] = FieldSource.USER }
+                EditRow("Cap Rate (%)", indicatorStates["capRate"] ?: "", true, sourceStates["capRate"]) { indicatorStates["capRate"] = it; sourceStates["capRate"] = FieldSource.USER }
             }
             
             EditRow("Taxa Adm (%)", indicatorStates["mFee"] ?: "", true, sourceStates["mFee"]) { indicatorStates["mFee"] = it; sourceStates["mFee"] = FieldSource.USER }
@@ -1575,7 +1575,7 @@ fun ManualEditor(data: AssetData, score: Double, onSave: (AssetData) -> Unit, on
                 }
             }
 
-            if (!isPapel) {
+            if (hasProperty) {
                 Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) { Text("Nota Inquilino", fontSize = 12.sp); Icon(Icons.Default.Help, null, modifier = Modifier.size(16.dp).padding(start = 4.dp).clickable { helpDialogType = "tenant" }, tint = Color.Gray) }
                     Row(modifier = Modifier.weight(1.8f), horizontalArrangement = Arrangement.SpaceEvenly) { val cur = (indicatorStates["tScore"] ?: "0").ifBlank { "0" }.toIntOrNull() ?: 0; (0..5).forEach { s -> TextButton(onClick = { indicatorStates["tScore"] = s.toString(); sourceStates["tScore"] = FieldSource.USER }, modifier = Modifier.size(32.dp), contentPadding = PaddingValues(0.dp)) { Text(text = s.toString(), fontWeight = if (cur == s) FontWeight.Bold else FontWeight.Normal, color = if (cur == s) Color(0xFF1976D2) else MaterialTheme.colorScheme.onSurface) } } }
@@ -1590,7 +1590,7 @@ fun ManualEditor(data: AssetData, score: Double, onSave: (AssetData) -> Unit, on
             EditRow("Taxa Adm (%)", indicatorStates["aFee"] ?: "", true, sourceStates["aFee"]) { indicatorStates["aFee"] = it; sourceStates["aFee"] = FieldSource.USER }; EditRow("Tracking Error (%)", indicatorStates["te"] ?: "", true, sourceStates["te"]) { indicatorStates["te"] = it; sourceStates["te"] = FieldSource.USER }
             EditRow("Vol. Diário", indicatorStates["vol"] ?: "", true, sourceStates["vol"]) { indicatorStates["vol"] = it; sourceStates["vol"] = FieldSource.USER }; EditRow("Patrimônio", indicatorStates["aum"] ?: "", true, sourceStates["aum"]) { indicatorStates["aum"] = it; sourceStates["aum"] = FieldSource.USER }; EditRow("Holdings", indicatorStates["hold"] ?: "", true, sourceStates["hold"]) { indicatorStates["hold"] = it; sourceStates["hold"] = FieldSource.USER }
         } else if (data is AssetData.Bdr) {
-            EditRow("DY Atual (%)", indicatorStates["dy"] ?: "", true, sourceStates["dy"]) { indicatorStates["dy"] = it; sourceStates["dy"] = FieldSource.USER }; EditRow("Paridade", indicatorStates["par"] ?: "", false, sourceStates["par"]) { indicatorStates["par"] = it; sourceStates["par"] = FieldSource.USER }
+            EditRow("DY Atual (%)", indicatorStates["dy"] ?: "", true, sourceStates["dy"]) { indicatorStates["dy"] = it; sourceStates["dy"] = FieldSource.USER }; EditRow("Paridade", indicatorStates["par"] ?: "", false, sourceStates["par"]) { indicatorStates["par"] = it; sourceStates["par"] = FieldSource.USER }; EditRow("Vol. Diário", indicatorStates["vol"] ?: "", true, sourceStates["vol"]) { indicatorStates["vol"] = it; sourceStates["vol"] = FieldSource.USER }
         }
         Row(modifier = Modifier.padding(top = 16.dp)) { Button(onClick = { val updated = when (data) {
             is AssetData.Stock -> data.copy(
@@ -1614,6 +1614,8 @@ fun ManualEditor(data: AssetData, score: Double, onSave: (AssetData) -> Unit, on
                 pvp = parseBR(indicatorStates["pvp"] ?: "0"), 
                 payout = parseBR(indicatorStates["payout"] ?: "0")/100, 
                 baselIndex = parseBR(indicatorStates["basel"] ?: "0")/100, 
+                defaultRate = parseBR(indicatorStates["def"] ?: "0")/100, 
+                netInterestMargin = parseBR(indicatorStates["nim"] ?: "0")/100, 
                 grahamPrice = parseBR(indicatorStates["graham"] ?: "0"), 
                 bazinPrice = parseBR(indicatorStates["bazin"] ?: "0"), 
                 cagrProfit5Years = parseBR(indicatorStates["cLuc"] ?: "0")/100, 
@@ -1636,6 +1638,7 @@ fun ManualEditor(data: AssetData, score: Double, onSave: (AssetData) -> Unit, on
                 avgYield5Years = parseBR(indicatorStates["y5"] ?: "0")/100, 
                 propertyCount = parseBR(indicatorStates["prop"] ?: "0").toInt(), 
                 weightedLeaseTerm = parseBR(indicatorStates["walt"] ?: "0"), 
+                capRate = parseBR(indicatorStates["capRate"] ?: "0")/100, 
                 tenantScore = parseBR(indicatorStates["tScore"] ?: "0").toInt(), 
                 leverageScore = parseBR(indicatorStates["lScore"] ?: "0").toInt(), 
                 avgDailyVolume = parseBR(indicatorStates["vol"] ?: "0"), 
@@ -1662,7 +1665,8 @@ fun ManualEditor(data: AssetData, score: Double, onSave: (AssetData) -> Unit, on
                 sharesCount = parseBR(indicatorStates["cotas"] ?: "0"), 
                 userScore = parseBR(indicatorStates["uScore"] ?: "0"), 
                 dividendYield = parseBR(indicatorStates["dy"] ?: "0")/100, 
-                parity = indicatorStates["par"] ?: "1:1"
+                parity = indicatorStates["par"] ?: "1:1",
+                avgDailyVolume = parseBR(indicatorStates["vol"] ?: "0")
             )
             else -> data 
         }
@@ -1728,19 +1732,35 @@ fun AssetDetails(data: AssetData) {
     Column {
         DetailsRow("Preço Atual", formatBR(data.currentPrice))
         if (data is AssetData.Stock) {
+            val kind = classifyStock(data.sector, data.subSector)
             DetailsRow("P/L", formatBR(data.pl))
             DetailsRow("P/VP", formatBR(data.pvp))
             DetailsRow("ROE", formatBR(data.roe * 100) + "%")
-            if (data.subSector.contains("Bancos")) DetailsRow("Basileia", formatBR(data.baselIndex * 100) + "%") 
-            else DetailsRow("Dív. Líq./EBITDA", formatBR(data.debtToEbitda))
+            when (kind) {
+                StockKind.BANK -> {
+                    DetailsRow("Basileia", formatBR(data.baselIndex * 100) + "%")
+                    DetailsRow("Inadimplência", formatBR(data.defaultRate * 100) + "%")
+                    DetailsRow("NIM", formatBR(data.netInterestMargin * 100) + "%")
+                }
+                StockKind.FINANCIAL -> {}
+                else -> DetailsRow("Dív. Líq./EBITDA", formatBR(data.debtToEbitda))
+            }
             DetailsRow("Vol. Diário", formatSmart(data.avgDailyVolume))
             DetailsRow("Patrimônio", formatSmart(data.netEquity))
         } else if (data is AssetData.Fii) {
+            val seg = classifyFii(data.sector, data.subSector)
             DetailsRow("P/VP", formatBR(data.pvp))
             DetailsRow("DY 12m", formatBR(data.yield12m * 100) + "%")
+            if (fiiHasPropertyMetrics(seg)) {
+                DetailsRow("Vacância", formatBR(data.vacancy * 100) + "%")
+                DetailsRow("Qtd Imóveis", data.propertyCount.toString())
+                DetailsRow("WALT", formatBR(data.weightedLeaseTerm) + " anos")
+                DetailsRow("Cap Rate", formatBR(data.capRate * 100) + "%")
+            }
             DetailsRow("Vol. Diário", formatSmart(data.avgDailyVolume))
             DetailsRow("Patrimônio", formatSmart(data.aum))
         } else if (data is AssetData.Etf) {
+            DetailsRow("Taxa Adm", formatBR(data.adminFee * 100) + "%")
             DetailsRow("Vol. Diário", formatSmart(data.avgDailyVolume))
             DetailsRow("Patrimônio", formatSmart(data.aum))
         }

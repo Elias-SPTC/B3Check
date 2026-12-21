@@ -68,9 +68,7 @@ class FundamentusScraperRepository : AssetRepository {
 
                 AssetData.Fii(
                     ticker = t, name = name, currentPrice = price, sector = "FII",
-                    pvp = pvp, vacancy = vacancy, yield12m = dy, ffoMargin = 0.8,
-                    multiProperty = true, multiTenant = true, capRate = 0.08,
-                    weightedLeaseTerm = 5.0, managementFee = 0.01, propertyCount = 5, 
+                    pvp = pvp, vacancy = vacancy, yield12m = dy,
                     leverageValue = calculatedLeverage.coerceAtLeast(0.0),
                     aum = netWorth
                 ).apply { 

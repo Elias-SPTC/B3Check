@@ -109,7 +109,7 @@ class Investidor10ScraperRepository : AssetRepository {
                 return AssetData.Fii(
                     ticker = ticker, name = finalName, currentPrice = price, sector = "FII",
                     pvp = pvp, vacancy = vacancy, yield12m = dy, 
-                    propertyCount = if (propertyCount > 0) propertyCount else 1, 
+                    propertyCount = if (propertyCount > 0) propertyCount else 0, 
                     leverageValue = if (calculatedLeverage >= 0) calculatedLeverage else 0.0,
                     aum = netWorth
                 ).apply { 

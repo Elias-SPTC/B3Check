@@ -72,12 +72,6 @@ fun AssetDto.toAssetData(): AssetData {
             name = longName ?: symbol,
             currentPrice = regularMarketPrice ?: 0.0,
             sector = sector ?: "ETF",
-            adminFee = 0.003,
-            trackingError = 0.002,
-            avgDailyVolume = 5_000_000.0,
-            benchmarkPerformance12m = 0.12,
-            aum = 1_000_000_000.0,
-            numberOfHoldings = 100,
             isPassive = true
         )
         isFii -> AssetData.Fii(
@@ -85,17 +79,8 @@ fun AssetDto.toAssetData(): AssetData {
             name = longName ?: symbol,
             currentPrice = regularMarketPrice ?: 0.0,
             sector = sector ?: "Imobiliário",
-            pvp = priceToBook ?: defaultKeyStatistics?.priceToBook ?: 1.0,
-            vacancy = 0.05,
-            yield12m = dyReal,
-            ffoMargin = 0.8,
-            multiProperty = true,
-            multiTenant = true,
-            capRate = 0.08,
-            weightedLeaseTerm = 5.0,
-            managementFee = 0.01,
-            propertyCount = 5,
-            aum = 1_000_000_000.0
+            pvp = priceToBook ?: defaultKeyStatistics?.priceToBook ?: 0.0,
+            yield12m = dyReal
         )
         else -> AssetData.Stock(
             ticker = symbol,
@@ -107,11 +92,7 @@ fun AssetDto.toAssetData(): AssetData {
             dividendYield5Years = dyReal,
             paidDividendsLast5Years = true,
             netDebt = (financialData?.totalDebt ?: 0L).toDouble(),
-            ebitda = 1.0,
             netMargin = financialData?.profitMargins ?: defaultKeyStatistics?.profitMargins ?: 0.0,
-            cagrProfit5Years = 0.08,
-            cagrRevenue5Years = 0.06,
-            payout = 0.5,
             roe = roeReal,
             pvp = priceToBook ?: defaultKeyStatistics?.priceToBook ?: 0.0,
             pl = defaultKeyStatistics?.trailingPE ?: priceEarnings ?: 0.0,

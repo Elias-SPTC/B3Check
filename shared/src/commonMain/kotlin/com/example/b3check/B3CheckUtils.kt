@@ -78,6 +78,9 @@ fun getValByKey(stock: AssetData.Stock, key: String): Double {
         "dy5" -> stock.dividendYield5Years
         "payout" -> stock.payout
         "basel" -> stock.baselIndex
+        "def" -> stock.defaultRate
+        "nim" -> stock.netInterestMargin
+        "vol" -> stock.avgDailyVolume
         "graham" -> stock.grahamPrice
         "bazin" -> stock.bazinPrice
         else -> 0.0
@@ -95,6 +98,7 @@ fun getValByKeyFii(fii: AssetData.Fii, key: String): Double {
         "aum" -> fii.aum
         "mFee" -> fii.managementFee
         "walt" -> fii.weightedLeaseTerm
+        "capRate" -> fii.capRate
         "mLev" -> fii.leverageValue
         else -> 0.0
     }
