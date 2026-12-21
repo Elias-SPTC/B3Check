@@ -135,19 +135,28 @@ fun GlobalAiScreen(viewModel: StockViewModel, onExport: (String, String) -> Unit
     val status by viewModel.aiStatus.collectAsState()
     var showSettings by remember { mutableStateOf(false) }
     var apiKeyInput by remember { mutableStateOf(viewModel.geminiApiKey) }
+    var deepseekKeyInput by remember { mutableStateOf(viewModel.deepseekApiKey) }
 
     if (showSettings) {
         AlertDialog(
             onDismissRequest = { showSettings = false },
-            title = { Text("Configurar Gemini API", color = MaterialTheme.colorScheme.onSurface) },
+            title = { Text("Configurar APIs de IA", color = MaterialTheme.colorScheme.onSurface) },
             text = {
                 Column {
-                    Text("Insira sua chave do Google Gemini para habilitar as funções de IA.", fontSize = 12.sp, color = Color.Gray)
-                    Spacer(Modifier.height(8.dp))
+                    Text("Insira ao menos uma chave. O Gemini é usado como provedor principal e a DeepSeek como reserva automática em caso de falha ou sobrecarga.", fontSize = 12.sp, color = Color.Gray)
+                    Spacer(Modifier.height(12.dp))
                     OutlinedTextField(
                         value = apiKeyInput,
                         onValueChange = { apiKeyInput = it },
-                        label = { Text("API Key") },
+                        label = { Text("Chave Gemini (principal)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = deepseekKeyInput,
+                        onValueChange = { deepseekKeyInput = it },
+                        label = { Text("Chave DeepSeek (reserva)") },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
@@ -156,6 +165,7 @@ fun GlobalAiScreen(viewModel: StockViewModel, onExport: (String, String) -> Unit
             confirmButton = {
                 Button(onClick = {
                     viewModel.geminiApiKey = apiKeyInput
+                    viewModel.deepseekApiKey = deepseekKeyInput
                     showSettings = false
                 }) { Text("Salvar") }
             },
@@ -176,13 +186,13 @@ fun GlobalAiScreen(viewModel: StockViewModel, onExport: (String, String) -> Unit
         Spacer(Modifier.height(8.dp))
         Text("Análise técnica baseada em IA sobre o conjunto total dos seus ativos.", fontSize = 12.sp, color = Color.Gray)
         
-        if (viewModel.geminiApiKey.isBlank()) {
+        if (viewModel.geminiApiKey.isBlank() && viewModel.deepseekApiKey.isBlank()) {
             Spacer(Modifier.height(8.dp))
             Surface(color = Color(0xFFFFF3E0), shape = MaterialTheme.shapes.small) {
                 Row(modifier = Modifier.padding(8.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFE65100), modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Chave API ausente. Clique na engrenagem para configurar.", color = Color(0xFFE65100), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("Nenhuma chave de IA configurada. Clique na engrenagem para configurar.", color = Color(0xFFE65100), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -201,7 +211,7 @@ fun GlobalAiScreen(viewModel: StockViewModel, onExport: (String, String) -> Unit
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Button(
                     onClick = { if (question.isNotBlank()) viewModel.askAiGlobal(question) },
-                    enabled = status != "Analisando Carteira..." && question.isNotBlank() && viewModel.geminiApiKey.isNotBlank(),
+                    enabled = status != "Analisando Carteira..." && question.isNotBlank() && (viewModel.geminiApiKey.isNotBlank() || viewModel.deepseekApiKey.isNotBlank()),
                     contentPadding = PaddingValues(horizontal = 12.dp)
                 ) {
                     Text(if (status == "Analisando Carteira...") "..." else "Perguntar")
@@ -1349,6 +1359,8 @@ fun StockAnalysisScreen(viewModel: StockViewModel) {
 
 @Composable
 fun ScoreHeader(data: AssetData, finalScore: Double, viewModel: StockViewModel, onSave: (AssetData) -> Unit) {
+    val aiStatus by viewModel.aiStatus.collectAsState()
+    val isResearching = aiStatus.startsWith("Pesquisando")
     val motorScore = remember(data) {
         val raw = when(data) {
             is AssetData.Stock -> data.copy(userScore = 0.0, marketScore = 0.0, userScorePriority = false, userScoreAverage = false)
@@ -1371,9 +1383,6 @@ fun ScoreHeader(data: AssetData, finalScore: Double, viewModel: StockViewModel, 
         Text(data.ticker, fontWeight = FontWeight.Black, fontSize = 24.sp, color = MaterialTheme.colorScheme.primary)
         Text(data.name, fontSize = 14.sp, fontWeight = FontWeight.Medium)
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { viewModel.researchMarketScore(data.ticker) }, modifier = Modifier.size(28.dp)) {
-                Icon(Icons.Default.Public, null, modifier = Modifier.size(20.dp), tint = Color(0xFFE65100))
-            }
             ScoreIndicator("Motor", motorScore, MaterialTheme.colorScheme.onSurface)
             ScoreIndicator(
                 "Manual", 
@@ -1411,6 +1420,22 @@ fun ScoreHeader(data: AssetData, finalScore: Double, viewModel: StockViewModel, 
                 }
             )
             ScoreIndicator("FINAL", finalScore, Color(0xFF2E7D32), true)
+        }
+        Spacer(Modifier.height(12.dp))
+        Button(
+            onClick = { viewModel.researchMarketScore(data.ticker) },
+            enabled = !isResearching,
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE65100))
+        ) {
+            if (isResearching) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
+                Spacer(Modifier.width(8.dp))
+            } else {
+                Icon(Icons.Default.Public, null, modifier = Modifier.size(18.dp), tint = Color.White)
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(if (isResearching) "Pesquisando nota de mercado..." else "Obter Nota de Mercado (IA)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
         }
         AssetDetails(data)
     }

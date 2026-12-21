@@ -62,11 +62,23 @@ class StockViewModel(private val db: AssetDataSource) : ViewModel() {
             db.saveSettings("gemini_key", cachedGeminiKey)
         }
 
+    private var cachedDeepseekKey: String = db.getSettings("deepseek_key")
+
+    var deepseekApiKey: String
+        get() = cachedDeepseekKey
+        set(value) {
+            cachedDeepseekKey = value.filter { !it.isWhitespace() }
+            db.saveSettings("deepseek_key", cachedDeepseekKey)
+        }
+
+    private val hasAnyAiKey: Boolean
+        get() = geminiApiKey.isNotBlank() || deepseekApiKey.isNotBlank()
+
     private val _aiStatus = MutableStateFlow("Pronto")
     val aiStatus: StateFlow<String> = _aiStatus.asStateFlow()
 
     fun askAi(ticker: String, question: String) {
-        if (geminiApiKey.isBlank()) {
+        if (!hasAnyAiKey) {
             _aiStatus.value = "Chave Ausente"
             return
         }
@@ -74,7 +86,7 @@ class StockViewModel(private val db: AssetDataSource) : ViewModel() {
         viewModelScope.launch {
             try {
                 val asset = db.getAsset(ticker) ?: return@launch
-                val response = ai.ask(ticker, question, geminiApiKey)
+                val response = ai.ask(ticker, question, geminiApiKey, deepseekApiKey)
                 
                 if (!response.startsWith("Erro:")) {
                     val sources = asset.fieldSources?.toMutableMap() ?: mutableMapOf()
@@ -115,7 +127,7 @@ class StockViewModel(private val db: AssetDataSource) : ViewModel() {
     }
 
     fun askAiGlobal(question: String) {
-        if (geminiApiKey.isBlank()) {
+        if (!hasAnyAiKey) {
             _aiStatus.value = "Chave Ausente"
             return
         }
@@ -124,7 +136,7 @@ class StockViewModel(private val db: AssetDataSource) : ViewModel() {
             try {
                 val context = generatePortfolioContext()
                 val prompt = "Você é um analista expert em investimentos. Abaixo está o snapshot da minha carteira com tickers, setores, contribuições para a nota técnica e volumes de liquidez. Baseado nesses dados locais e no seu conhecimento de mercado, responda: $question\n\nCONTEXTO DA CARTEIRA:\n$context"
-                val response = ai.ask("GLOBAL", prompt, geminiApiKey)
+                val response = ai.ask("GLOBAL", prompt, geminiApiKey, deepseekApiKey)
                 _globalAiResponse.value = response
                 _aiStatus.value = "Pronto"
             } catch (e: Exception) {
@@ -326,7 +338,7 @@ class StockViewModel(private val db: AssetDataSource) : ViewModel() {
     }
 
     fun researchMarketScore(ticker: String) {
-        if (geminiApiKey.isBlank()) {
+        if (!hasAnyAiKey) {
             _aiStatus.value = "Chave Ausente"
             return
         }
@@ -348,7 +360,7 @@ class StockViewModel(private val db: AssetDataSource) : ViewModel() {
                 // Prompt de Sucesso Comprovado pelo Usuário
                 val prompt = "Pode fazer uma avaliação com notas de 0 a 10, na avaliação do mercado financeiro para o ativo ${asset.ticker} (${asset.name}), responder na forma de uma tabela, somente com as colunas 'Ticker' e 'Nota' e sem nenhum outro comentário?"
                 
-                val response = ai.ask("GLOBAL", prompt, geminiApiKey)
+                val response = ai.ask("GLOBAL", prompt, geminiApiKey, deepseekApiKey)
                 
                 if (response.startsWith("Erro:")) {
                     _aiStatus.value = "Erro na IA (Cota)"
@@ -382,9 +394,9 @@ class StockViewModel(private val db: AssetDataSource) : ViewModel() {
     }
 
     fun researchAllMarketScores(onComplete: ((updatedCount: Int, totalCount: Int, errorMsg: String?) -> Unit)? = null) {
-        if (geminiApiKey.isBlank()) {
+        if (!hasAnyAiKey) {
             _aiStatus.value = "Chave Ausente"
-            onComplete?.invoke(0, 0, "Chave da API Gemini ausente. Configure sua chave nas configurações (aba IA Global) para realizar a pesquisa de mercado com IA.")
+            onComplete?.invoke(0, 0, "Nenhuma chave de IA configurada. Configure a chave do Gemini ou da DeepSeek nas configurações (aba IA Global) para realizar a pesquisa de mercado com IA.")
             return
         }
         _aiStatus.value = "Iniciando Varredura..."
@@ -417,7 +429,7 @@ class StockViewModel(private val db: AssetDataSource) : ViewModel() {
                     val tickers = chunk.joinToString(", ") { it.ticker }
                     val prompt = "Pode fazer uma avaliação com notas de 0 a 10, na avaliação do mercado financeiro para os ativos $tickers, responder na forma de uma tabela, somente com as colunas 'Ticker' e 'Nota' e sem nenhum outro comentário?"
 
-                    val response = ai.ask("GLOBAL", prompt, geminiApiKey)
+                    val response = ai.ask("GLOBAL", prompt, geminiApiKey, deepseekApiKey)
                     
                     if (!response.startsWith("Erro:")) {
                         chunk.forEach { a ->

@@ -1,7 +1,7 @@
 package com.example.b3check
 
 interface AiService {
-    suspend fun ask(ticker: String, question: String, apiKey: String): String
+    suspend fun ask(ticker: String, question: String, geminiKey: String, deepseekKey: String): String
 }
 
 expect fun getAiService(): AiService
