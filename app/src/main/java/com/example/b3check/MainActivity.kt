@@ -58,7 +58,7 @@ class MainActivity : ComponentActivity() {
                 var importB3Callback by remember { mutableStateOf<((List<ImportFile>) -> Unit)?>(null) }
 
                 val openB3DocumentLauncher = rememberLauncherForActivityResult(
-                    ActivityResultContracts.OpenMultipleDocuments()
+                    ActivityResultContracts.GetMultipleContents()
                 ) { uris ->
                     if (uris.isNotEmpty()) {
                         val files = mutableListOf<ImportFile>()
@@ -94,13 +94,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onImportB3 = { onResult ->
                         importB3Callback = onResult
-                        openB3DocumentLauncher.launch(arrayOf(
-                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                            "application/vnd.ms-excel",
-                            "text/csv",
-                            "text/comma-separated-values",
-                            "*/*"
-                        ))
+                        openB3DocumentLauncher.launch("*/*")
                     }
                 )
             }

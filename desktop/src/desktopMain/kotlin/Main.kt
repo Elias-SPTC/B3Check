@@ -7,6 +7,7 @@ import com.example.b3check.MainContainer
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
+import javax.swing.JFileChooser
 
 fun main() = application {
     val dataSource = DesktopDataSource()
@@ -41,13 +42,17 @@ fun main() = application {
                 }
             },
             onImportB3 = { onResult ->
-                val fd = FileDialog(Frame(), "Importar Planilhas", FileDialog.LOAD)
-                fd.isMultipleMode = true
-                fd.isVisible = true
-                val files = fd.files
-                if (files != null && files.isNotEmpty()) {
-                    val importFiles = files.map { f -> ImportFile(f.readBytes(), f.name) }
-                    onResult(importFiles)
+                val chooser = JFileChooser()
+                chooser.dialogTitle = "Importar Planilhas"
+                chooser.fileSelectionMode = JFileChooser.FILES_ONLY
+                chooser.isMultiSelectionEnabled = true
+                val result = chooser.showOpenDialog(null)
+                if (result == JFileChooser.APPROVE_OPTION) {
+                    val files = chooser.selectedFiles
+                    if (files != null && files.isNotEmpty()) {
+                        val importFiles = files.map { f -> ImportFile(f.readBytes(), f.name) }
+                        onResult(importFiles)
+                    }
                 }
             }
         )
