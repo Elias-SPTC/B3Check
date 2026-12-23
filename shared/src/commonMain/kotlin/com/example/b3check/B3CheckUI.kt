@@ -311,6 +311,7 @@ fun AssetListScreen(
     var importDataPending by remember { mutableStateOf<String?>(null) }
     var spreadsheetSummaryPending by remember { mutableStateOf<SpreadsheetImportSummary?>(null) }
     var showResearchSummary by rememberSaveable { mutableStateOf<Triple<Int, Int, String?>?>(null) }
+    var showBrapiSummary by rememberSaveable { mutableStateOf<Triple<Int, Int, String?>?>(null) }
 
     LaunchedEffect(Unit) {
         viewModel.loadAllAssets()
@@ -518,6 +519,36 @@ fun AssetListScreen(
         )
     }
 
+    if (showBrapiSummary != null) {
+        val (updated, total, err) = showBrapiSummary!!
+        AlertDialog(
+            onDismissRequest = { showBrapiSummary = null },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.CloudDownload, null, tint = if (err != null) Color.Red else Color(0xFF1976D2), modifier = Modifier.size(24.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (err != null) "Atenção" else "Brapi", color = MaterialTheme.colorScheme.onSurface)
+                }
+            },
+            text = {
+                if (err != null) {
+                    Text("⚠️ $err", color = Color.Red, fontSize = 13.sp)
+                } else {
+                    Text(
+                        "✅ Dados de mercado atualizados pela Brapi para $updated de $total ativo(s) da carteira.",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 13.sp
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = { showBrapiSummary = null }) {
+                    Text("Fechar")
+                }
+            }
+        )
+    }
+
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column {
@@ -566,6 +597,14 @@ fun AssetListScreen(
                         onClick = {
                             showOverflowMenu = false
                             viewModel.researchAllMarketScores { updated, total, err -> showResearchSummary = Triple(updated, total, err) }
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Brapi (Todos os Ativos)", fontSize = 13.sp) },
+                        leadingIcon = { Icon(Icons.Default.CloudDownload, contentDescription = null, tint = Color(0xFF1976D2)) },
+                        onClick = {
+                            showOverflowMenu = false
+                            viewModel.fetchBrapiAll { updated, total, err -> showBrapiSummary = Triple(updated, total, err) }
                         }
                     )
                     DropdownMenuItem(

@@ -97,6 +97,45 @@ class StockViewModel(private val db: AssetDataSource, private val marketFetcher:
         }
     }
 
+    fun fetchBrapiAll(onComplete: (updatedCount: Int, totalCount: Int, errorMsg: String?) -> Unit = { _, _, _ -> }) {
+        val fetcher = marketFetcher
+        if (fetcher == null) {
+            _aiStatus.value = "Brapi indisponível"
+            onComplete(0, 0, "Brapi indisponível.")
+            return
+        }
+        if (brapiToken.isBlank()) {
+            _aiStatus.value = "Token Brapi ausente"
+            onComplete(0, 0, "Token Brapi ausente. Configure-o nas configurações (engrenagem da IA Global).")
+            return
+        }
+        viewModelScope.launch {
+            val assets = db.getAllAssets()
+            var updated = 0
+            val errors = mutableListOf<String>()
+            assets.forEachIndexed { i, asset ->
+                _aiStatus.value = "Brapi ${i + 1}/${assets.size}..."
+                try {
+                    val fetched = fetcher.fetch(asset.ticker, brapiToken)
+                    if (fetched != null) {
+                        val merged = mergeFetched(asset, fetched)
+                        val sanitized = sanitizeAsset(merged)
+                        sanitized.lastUpdated = System.currentTimeMillis()
+                        db.saveAsset(sanitized)
+                        updated++
+                    } else {
+                        errors.add("${asset.ticker}: não encontrado")
+                    }
+                } catch (e: Exception) {
+                    errors.add("${asset.ticker}: ${e.message}")
+                }
+            }
+            loadAllAssets()
+            _aiStatus.value = "Pronto"
+            onComplete(updated, assets.size, if (errors.isEmpty()) null else "Falhas: ${errors.joinToString(", ")}")
+        }
+    }
+
     private fun mergeFetched(existing: AssetData?, fetched: AssetData): AssetData {
         if (existing == null) return fetched
         val fs = fetched.fieldSources ?: emptyMap()
