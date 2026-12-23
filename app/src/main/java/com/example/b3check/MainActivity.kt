@@ -55,30 +55,35 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                var importB3Callback by remember { mutableStateOf<((ByteArray, String) -> Unit)?>(null) }
+                var importB3Callback by remember { mutableStateOf<((List<ImportFile>) -> Unit)?>(null) }
 
                 val openB3DocumentLauncher = rememberLauncherForActivityResult(
-                    ActivityResultContracts.OpenDocument()
-                ) { uri ->
-                    uri?.let {
-                        try {
-                            contentResolver.openInputStream(it)?.use { inputStream ->
-                                val bytes = inputStream.readBytes()
-                                val filename = it.path ?: "planilha_b3.xlsx"
-                                if (bytes.isNotEmpty()) {
-                                    importB3Callback?.invoke(bytes, filename)
-                                } else {
-                                    Toast.makeText(this, "O arquivo selecionado está vazio", Toast.LENGTH_LONG).show()
+                    ActivityResultContracts.OpenMultipleDocuments()
+                ) { uris ->
+                    if (uris.isNotEmpty()) {
+                        val files = mutableListOf<ImportFile>()
+                        for (uri in uris) {
+                            try {
+                                contentResolver.openInputStream(uri)?.use { inputStream ->
+                                    val bytes = inputStream.readBytes()
+                                    val filename = uri.lastPathSegment ?: "planilha.xlsx"
+                                    if (bytes.isNotEmpty()) {
+                                        files.add(ImportFile(bytes, filename))
+                                    }
                                 }
+                            } catch (e: Exception) {
+                                Toast.makeText(this, "Erro ao ler arquivo: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
                             }
-                        } catch (e: Exception) {
-                            Toast.makeText(this, "Erro ao ler arquivo B3: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+                        }
+                        if (files.isNotEmpty()) {
+                            importB3Callback?.invoke(files)
                         }
                     }
                 }
 
                 MainContainer(
                     dataSource = container.dataSource,
+                    marketFetcher = BrapiMarketFetcherAdapter(),
                     onExport = { content, defaultName -> 
                         exportContent = content
                         createDocumentLauncher.launch(defaultName) 

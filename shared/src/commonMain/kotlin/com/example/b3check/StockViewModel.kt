@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-class StockViewModel(private val db: AssetDataSource) : ViewModel() {
+class StockViewModel(private val db: AssetDataSource, private val marketFetcher: MarketDataFetcher? = null) : ViewModel() {
 
     private val _uiState = MutableStateFlow<StockUiState>(StockUiState.Idle)
     val uiState: StateFlow<StockUiState> = _uiState.asStateFlow()
@@ -38,7 +38,17 @@ class StockViewModel(private val db: AssetDataSource) : ViewModel() {
         val t = ticker.trim().uppercase()
         if (t.isBlank()) return
         viewModelScope.launch {
-            val data = db.getAsset(t)
+            var data = db.getAsset(t)
+            if (data == null && marketFetcher != null && brapiToken.isNotBlank()) {
+                val fetched = try { marketFetcher.fetch(t, brapiToken) } catch (_: Exception) { null }
+                if (fetched != null) {
+                    val sanitized = sanitizeAsset(fetched)
+                    sanitized.lastUpdated = System.currentTimeMillis()
+                    db.saveAsset(sanitized)
+                    loadAllAssets()
+                    data = sanitized
+                }
+            }
             if (data != null) {
                 _uiState.value = StockUiState.Success(data, calculateScoreForAsset(data))
             } else {
@@ -49,6 +59,102 @@ class StockViewModel(private val db: AssetDataSource) : ViewModel() {
 
     fun resetAnalysis() {
         _uiState.value = StockUiState.Idle
+    }
+
+    fun fetchBrapi(ticker: String) {
+        val t = ticker.trim().uppercase()
+        if (t.isBlank()) return
+        val fetcher = marketFetcher
+        if (fetcher == null) {
+            _aiStatus.value = "Brapi indisponível"
+            return
+        }
+        if (brapiToken.isBlank()) {
+            _aiStatus.value = "Token Brapi ausente"
+            return
+        }
+        _aiStatus.value = "Buscando na Brapi..."
+        viewModelScope.launch {
+            try {
+                val fetched = fetcher.fetch(t, brapiToken)
+                if (fetched == null) {
+                    _aiStatus.value = "Não encontrado na Brapi"
+                    return@launch
+                }
+                val existing = db.getAsset(t)
+                val merged = mergeFetched(existing, fetched)
+                val sanitized = sanitizeAsset(merged)
+                sanitized.lastUpdated = System.currentTimeMillis()
+                db.saveAsset(sanitized)
+                loadAllAssets()
+                _aiStatus.value = "Pronto"
+                if ((_uiState.value as? StockUiState.Success)?.data?.ticker == t) {
+                    _uiState.value = StockUiState.Success(sanitized, calculateScoreForAsset(sanitized))
+                }
+            } catch (_: Exception) {
+                _aiStatus.value = "Erro na Brapi"
+            }
+        }
+    }
+
+    private fun mergeFetched(existing: AssetData?, fetched: AssetData): AssetData {
+        if (existing == null) return fetched
+        val fs = fetched.fieldSources ?: emptyMap()
+
+        // Usa o valor vindo da Brapi apenas se a API realmente o encontrou (marcado como fonte);
+        // caso contrário, mantém o valor já presente no ativo.
+        fun take(key: String, fetchedVal: Double, existingVal: Double): Double =
+            if (fs.containsKey(key)) fetchedVal else existingVal
+
+        fun takeName(fetchedName: String, fetchedTicker: String, existingName: String): String =
+            if (fetchedName.isNotBlank() && fetchedName != fetchedTicker) fetchedName else existingName
+
+        fun takePrice(fetchedPrice: Double, existingPrice: Double): Double =
+            if (fetchedPrice > 0.0) fetchedPrice else existingPrice
+
+        val result: AssetData = when {
+            existing is AssetData.Stock && fetched is AssetData.Stock -> existing.copy(
+                name = takeName(fetched.name, fetched.ticker, existing.name),
+                currentPrice = takePrice(fetched.currentPrice, existing.currentPrice),
+                lpa = take("lpa", fetched.lpa, existing.lpa),
+                vpa = take("vpa", fetched.vpa, existing.vpa),
+                roe = take("roe", fetched.roe, existing.roe),
+                pl = take("pl", fetched.pl, existing.pl),
+                pvp = take("pvp", fetched.pvp, existing.pvp),
+                dividendYield = take("dy", fetched.dividendYield, existing.dividendYield),
+                dividendYield5Years = take("dy5", fetched.dividendYield5Years, existing.dividendYield5Years),
+                netMargin = take("ml", fetched.netMargin, existing.netMargin),
+                netDebt = take("netDebt", fetched.netDebt, existing.netDebt),
+                debtToEquity = take("de", fetched.debtToEquity, existing.debtToEquity)
+            )
+            existing is AssetData.Fii && fetched is AssetData.Fii -> existing.copy(
+                name = takeName(fetched.name, fetched.ticker, existing.name),
+                currentPrice = takePrice(fetched.currentPrice, existing.currentPrice),
+                pvp = take("pvp", fetched.pvp, existing.pvp),
+                yield12m = take("y12", fetched.yield12m, existing.yield12m)
+            )
+            existing is AssetData.Etf && fetched is AssetData.Etf -> existing.copy(
+                name = takeName(fetched.name, fetched.ticker, existing.name),
+                currentPrice = takePrice(fetched.currentPrice, existing.currentPrice)
+            )
+            existing is AssetData.Bdr && fetched is AssetData.Bdr -> existing.copy(
+                name = takeName(fetched.name, fetched.ticker, existing.name),
+                currentPrice = takePrice(fetched.currentPrice, existing.currentPrice)
+            )
+            else -> existing
+        }
+
+        // Preserva metadados existentes e sobrescreve as fontes apenas do que a Brapi encontrou.
+        result.pros = existing.pros
+        result.cons = existing.cons
+        result.neutros = existing.neutros
+        result.mockedFields = existing.mockedFields
+        result.qualitativeInsights = existing.qualitativeInsights
+        result.lastUpdated = existing.lastUpdated
+        val mergedSources = (existing.fieldSources ?: emptyMap()).toMutableMap()
+        fetched.fieldSources?.forEach { (k, v) -> mergedSources[k] = v }
+        result.fieldSources = mergedSources
+        return result
     }
 
     private val ai = getAiService()
@@ -69,6 +175,15 @@ class StockViewModel(private val db: AssetDataSource) : ViewModel() {
         set(value) {
             cachedDeepseekKey = value.filter { !it.isWhitespace() }
             db.saveSettings("deepseek_key", cachedDeepseekKey)
+        }
+
+    private var cachedBrapiToken: String = db.getSettings("brapi_token")
+
+    var brapiToken: String
+        get() = cachedBrapiToken
+        set(value) {
+            cachedBrapiToken = value.filter { !it.isWhitespace() }
+            db.saveSettings("brapi_token", cachedBrapiToken)
         }
 
     private val hasAnyAiKey: Boolean
@@ -655,76 +770,118 @@ class StockViewModel(private val db: AssetDataSource) : ViewModel() {
         } 
     }
 
-    fun importB3File(bytes: ByteArray, onComplete: (B3ImportSummary) -> Unit) {
+    fun importSpreadsheets(files: List<ImportFile>, onComplete: (SpreadsheetImportSummary) -> Unit) {
         viewModelScope.launch {
-            val parseResult = B3Importer.parseB3FileResult(bytes)
-            val items = parseResult.items
-            if (items.isEmpty()) {
-                onComplete(B3ImportSummary(0, emptyList(), emptyList(), emptyList(), items = emptyList(), errors = listOf("Nenhum ativo ou cota válida encontrada no arquivo da B3.")))
-                return@launch
-            }
-
             val updatedTickers = mutableListOf<String>()
             val newTickers = mutableListOf<String>()
+            val errors = mutableListOf<String>()
+            val importedTickers = mutableSetOf<String>()
+            var processed = 0
 
-            for (item in items) {
-                val existing = db.getAsset(item.ticker)
-                val updated = if (existing != null) {
-                    updatedTickers.add(item.ticker)
-                    val price = if (item.averagePrice > 0) item.averagePrice else existing.currentPrice
-                    when (existing) {
-                        is AssetData.Stock -> existing.copy(sharesCount = item.sharesCount, currentPrice = price, isInPortfolio = true)
-                        is AssetData.Fii -> existing.copy(sharesCount = item.sharesCount, currentPrice = price, isInPortfolio = true)
-                        is AssetData.Etf -> existing.copy(sharesCount = item.sharesCount, currentPrice = price, isInPortfolio = true)
-                        is AssetData.Bdr -> existing.copy(sharesCount = item.sharesCount, currentPrice = price, isInPortfolio = true)
+            for (file in files) {
+                try {
+                    if (FundamentalImporter.looksLikeFundamentals(file.bytes)) {
+                        val rows = FundamentalImporter.parse(file.bytes)
+                        if (rows.isEmpty()) {
+                            errors.add("${file.name}: nenhum ativo com indicadores válidos.")
+                        } else {
+                            rows.forEach { importedTickers.add(it.ticker) }
+                            errors.addAll(upsertFundamentalRows(rows, updatedTickers, newTickers))
+                        }
+                    } else {
+                        val parseResult = B3Importer.parseB3FileResult(file.bytes)
+                        if (parseResult.items.isEmpty()) {
+                            errors.add("${file.name}: nenhum ativo ou cota válida encontrada.")
+                        } else {
+                            parseResult.items.forEach { importedTickers.add(it.ticker) }
+                            upsertPositionItems(parseResult.items, updatedTickers, newTickers)
+                            errors.addAll(parseResult.warnings)
+                            val calculatedSum = parseResult.items.sumOf { it.sharesCount * it.averagePrice }
+                            val declared = parseResult.declaredTotal
+                            if (declared != null && declared > 0.0 && abs(calculatedSum - declared) > 2.0) {
+                                errors.add("Divergência de montante em ${file.name}: calculado R$ ${formatBR(calculatedSum)} vs declarado R$ ${formatBR(declared)}.")
+                            }
+                        }
                     }
-                } else {
-                    newTickers.add(item.ticker)
-                    when (item.assetType) {
-                        "FII" -> AssetData.Fii(item.ticker, item.rawName.ifBlank { item.ticker }, item.averagePrice, sharesCount = item.sharesCount, isInPortfolio = true)
-                        "ETF" -> AssetData.Etf(item.ticker, item.rawName.ifBlank { item.ticker }, item.averagePrice, sharesCount = item.sharesCount, isInPortfolio = true)
-                        "BDR" -> AssetData.Bdr(item.ticker, item.rawName.ifBlank { item.ticker }, item.averagePrice, sharesCount = item.sharesCount, isInPortfolio = true)
-                        else -> AssetData.Stock(item.ticker, item.rawName.ifBlank { item.ticker }, item.averagePrice, sharesCount = item.sharesCount, isInPortfolio = true)
-                    }
-                }
-                db.saveAsset(updated)
-                if (updated.currentPrice <= 0.0) {
-                    lookupTicker(updated.ticker)
+                    processed++
+                } catch (e: Exception) {
+                    errors.add("Erro ao processar ${file.name}: ${e.message}")
                 }
             }
 
             loadAllAssets()
 
             val allExisting = db.getAllAssets()
-            val importedTickerSet = items.map { it.ticker }.toSet()
-            val orphanAssets = allExisting.filter { it.ticker !in importedTickerSet && it.isInPortfolio }.map { it.ticker }
-
-            val errors = mutableListOf<String>()
-            errors.addAll(parseResult.warnings)
-
-            val calculatedSum = items.sumOf { it.sharesCount * it.averagePrice }
-            val declared = parseResult.declaredTotal
-
-            if (declared != null && declared > 0.0) {
-                val diff = abs(calculatedSum - declared)
-                if (diff > 2.0) {
-                    errors.add("Divergência de montante detectada: A soma calculada dos ativos (R$ ${formatBR(calculatedSum)}) não coincide com o valor total informado na planilha da B3 (R$ ${formatBR(declared)}).")
-                }
-            }
+            val orphanAssets = allExisting.filter { it.ticker !in importedTickers && it.isInPortfolio }.map { it.ticker }
 
             onComplete(
-                B3ImportSummary(
-                    totalProcessed = items.size,
-                    updatedAssets = updatedTickers,
-                    newAssets = newTickers,
+                SpreadsheetImportSummary(
+                    filesProcessed = processed,
+                    updatedAssets = updatedTickers.distinct(),
+                    newAssets = newTickers.distinct(),
                     orphanAssets = orphanAssets,
-                    items = items,
-                    declaredTotal = declared,
-                    calculatedTotal = calculatedSum,
                     errors = errors
                 )
             )
         }
+    }
+
+    private fun upsertPositionItems(items: List<B3ImportedItem>, updatedTickers: MutableList<String>, newTickers: MutableList<String>) {
+        for (item in items) {
+            val existing = db.getAsset(item.ticker)
+            val updated = if (existing != null) {
+                updatedTickers.add(item.ticker)
+                val price = if (item.averagePrice > 0) item.averagePrice else existing.currentPrice
+                when (existing) {
+                    is AssetData.Stock -> existing.copy(sharesCount = item.sharesCount, currentPrice = price, isInPortfolio = true)
+                    is AssetData.Fii -> existing.copy(sharesCount = item.sharesCount, currentPrice = price, isInPortfolio = true)
+                    is AssetData.Etf -> existing.copy(sharesCount = item.sharesCount, currentPrice = price, isInPortfolio = true)
+                    is AssetData.Bdr -> existing.copy(sharesCount = item.sharesCount, currentPrice = price, isInPortfolio = true)
+                }
+            } else {
+                newTickers.add(item.ticker)
+                when (item.assetType) {
+                    "FII" -> AssetData.Fii(item.ticker, item.rawName.ifBlank { item.ticker }, item.averagePrice, sharesCount = item.sharesCount, isInPortfolio = true)
+                    "ETF" -> AssetData.Etf(item.ticker, item.rawName.ifBlank { item.ticker }, item.averagePrice, sharesCount = item.sharesCount, isInPortfolio = true)
+                    "BDR" -> AssetData.Bdr(item.ticker, item.rawName.ifBlank { item.ticker }, item.averagePrice, sharesCount = item.sharesCount, isInPortfolio = true)
+                    else -> AssetData.Stock(item.ticker, item.rawName.ifBlank { item.ticker }, item.averagePrice, sharesCount = item.sharesCount, isInPortfolio = true)
+                }
+            }
+            db.saveAsset(updated)
+            if (updated.currentPrice <= 0.0) {
+                lookupTicker(updated.ticker)
+            }
+        }
+    }
+
+    private fun upsertFundamentalRows(rows: List<FundamentalRow>, updatedTickers: MutableList<String>, newTickers: MutableList<String>): List<String> {
+        val errors = mutableListOf<String>()
+        for (row in rows) {
+            try {
+                val existing = db.getAsset(row.ticker)
+                val merged = if (existing != null) {
+                    updatedTickers.add(row.ticker)
+                    applyFundamentals(existing, row.values)
+                } else {
+                    newTickers.add(row.ticker)
+                    val name = row.name.ifBlank { row.ticker }
+                    val type = B3Importer.classifyAsset(row.ticker)
+                    val skeleton = when (type) {
+                        "FII" -> AssetData.Fii(row.ticker, name, 0.0)
+                        "ETF" -> AssetData.Etf(row.ticker, name, 0.0)
+                        "BDR" -> AssetData.Bdr(row.ticker, name, 0.0)
+                        else -> AssetData.Stock(row.ticker, name, 0.0)
+                    }
+                    applyFundamentals(skeleton, row.values)
+                }
+                val sanitized = sanitizeAsset(merged)
+                sanitized.lastUpdated = System.currentTimeMillis()
+                db.saveAsset(sanitized)
+            } catch (e: Exception) {
+                errors.add("Erro ao importar ${row.ticker}: ${e.message}")
+            }
+        }
+        return errors
     }
 
     fun deleteAssets(tickers: List<String>) {
@@ -732,6 +889,63 @@ class StockViewModel(private val db: AssetDataSource) : ViewModel() {
             tickers.forEach { db.deleteAsset(it) }
             loadAllAssets()
         }
+    }
+
+    private fun applyFundamentals(asset: AssetData, values: Map<String, Double>): AssetData {
+        val sources = (asset.fieldSources ?: emptyMap()).toMutableMap()
+        val result: AssetData = when (asset) {
+            is AssetData.Stock -> asset.copy(
+                lpa = values["lpa"] ?: asset.lpa,
+                vpa = values["vpa"] ?: asset.vpa,
+                pl = values["pl"] ?: asset.pl,
+                pvp = values["pvp"] ?: asset.pvp,
+                roe = values["roe"] ?: asset.roe,
+                netMargin = values["ml"] ?: asset.netMargin,
+                debtToEquity = values["de"] ?: asset.debtToEquity,
+                debtToEbitda = values["deEbitda"] ?: asset.debtToEbitda,
+                dividendYield = values["dy"] ?: asset.dividendYield,
+                dividendYield5Years = values["dy5"] ?: asset.dividendYield5Years,
+                payout = values["payout"] ?: asset.payout,
+                baselIndex = values["basel"] ?: asset.baselIndex,
+                defaultRate = values["def"] ?: asset.defaultRate,
+                netInterestMargin = values["nim"] ?: asset.netInterestMargin,
+                cagrProfit5Years = values["cLuc"] ?: asset.cagrProfit5Years,
+                cagrRevenue5Years = values["cRec"] ?: asset.cagrRevenue5Years,
+                avgDailyVolume = values["vol"] ?: asset.avgDailyVolume,
+                netEquity = values["netEquity"] ?: asset.netEquity,
+                grahamPrice = values["graham"] ?: asset.grahamPrice,
+                bazinPrice = values["bazin"] ?: asset.bazinPrice
+            )
+            is AssetData.Fii -> asset.copy(
+                pvp = values["pvp"] ?: asset.pvp,
+                vacancy = values["vac"] ?: asset.vacancy,
+                yield12m = values["y12"] ?: asset.yield12m,
+                avgYield5Years = values["y5"] ?: asset.avgYield5Years,
+                propertyCount = values["prop"]?.toInt() ?: asset.propertyCount,
+                aum = values["aum"] ?: asset.aum,
+                managementFee = values["mFee"] ?: asset.managementFee,
+                weightedLeaseTerm = values["walt"] ?: asset.weightedLeaseTerm,
+                capRate = values["capRate"] ?: asset.capRate,
+                avgDailyVolume = values["vol"] ?: asset.avgDailyVolume
+            )
+            is AssetData.Etf -> asset.copy(
+                adminFee = values["aFee"] ?: asset.adminFee,
+                trackingError = values["te"] ?: asset.trackingError,
+                avgDailyVolume = values["vol"] ?: asset.avgDailyVolume,
+                aum = values["aum"] ?: asset.aum,
+                numberOfHoldings = values["hold"]?.toInt() ?: asset.numberOfHoldings
+            )
+            is AssetData.Bdr -> asset.copy(
+                dividendYield = values["dy"] ?: asset.dividendYield,
+                avgDailyVolume = values["vol"] ?: asset.avgDailyVolume
+            )
+        }
+        val infoKeys = setOf("roic", "roa", "mb", "mEbitda", "grossDebt", "marketCap")
+        values.keys.forEach { k -> if (k !in infoKeys) sources[k] = FieldSource.INTERNET }
+        result.fieldSources = sources
+        result.pros = asset.pros; result.cons = asset.cons; result.neutros = asset.neutros
+        result.qualitativeInsights = asset.qualitativeInsights; result.lastUpdated = asset.lastUpdated
+        return result
     }
 
     fun getTopOpportunities(): List<AssetData> {

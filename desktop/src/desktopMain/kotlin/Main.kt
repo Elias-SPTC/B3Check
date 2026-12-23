@@ -2,6 +2,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.example.b3check.ImportFile
 import com.example.b3check.MainContainer
 import java.awt.FileDialog
 import java.awt.Frame
@@ -40,14 +41,13 @@ fun main() = application {
                 }
             },
             onImportB3 = { onResult ->
-                val fd = FileDialog(Frame(), "Importar Planilha B3 (Excel/CSV)", FileDialog.LOAD)
+                val fd = FileDialog(Frame(), "Importar Planilhas", FileDialog.LOAD)
+                fd.isMultipleMode = true
                 fd.isVisible = true
-                val file = fd.file
-                val dir = fd.directory
-                if (file != null && dir != null) {
-                    val f = File(dir, file)
-                    val bytes = f.readBytes()
-                    onResult(bytes, file)
+                val files = fd.files
+                if (files != null && files.isNotEmpty()) {
+                    val importFiles = files.map { f -> ImportFile(f.readBytes(), f.name) }
+                    onResult(importFiles)
                 }
             }
         )

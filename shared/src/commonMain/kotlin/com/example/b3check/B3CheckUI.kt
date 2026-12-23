@@ -37,13 +37,14 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 @Composable
 fun MainContainer(
     dataSource: AssetDataSource,
+    marketFetcher: MarketDataFetcher? = null,
     onExport: (json: String, defaultName: String) -> Unit = { _, _ -> },
     onImport: (onResult: (String) -> Unit) -> Unit = {},
-    onImportB3: (onResult: (ByteArray, String) -> Unit) -> Unit = { _ -> }
+    onImportB3: (onResult: (List<ImportFile>) -> Unit) -> Unit = { _ -> }
 ) {
     val viewModel: StockViewModel = viewModel(
         factory = viewModelFactory {
-            initializer { StockViewModel(dataSource) }
+            initializer { StockViewModel(dataSource, marketFetcher) }
         }
     )
 
@@ -136,14 +137,15 @@ fun GlobalAiScreen(viewModel: StockViewModel, onExport: (String, String) -> Unit
     var showSettings by remember { mutableStateOf(false) }
     var apiKeyInput by remember { mutableStateOf(viewModel.geminiApiKey) }
     var deepseekKeyInput by remember { mutableStateOf(viewModel.deepseekApiKey) }
+    var brapiTokenInput by remember { mutableStateOf(viewModel.brapiToken) }
 
     if (showSettings) {
         AlertDialog(
             onDismissRequest = { showSettings = false },
-            title = { Text("Configurar APIs de IA", color = MaterialTheme.colorScheme.onSurface) },
+            title = { Text("Configurar APIs", color = MaterialTheme.colorScheme.onSurface) },
             text = {
                 Column {
-                    Text("Insira ao menos uma chave. O Gemini é usado como provedor principal e a DeepSeek como reserva automática em caso de falha ou sobrecarga.", fontSize = 12.sp, color = Color.Gray)
+                    Text("Chaves de IA: o Gemini é o provedor principal e a DeepSeek a reserva automática em caso de falha ou sobrecarga.", fontSize = 12.sp, color = Color.Gray)
                     Spacer(Modifier.height(12.dp))
                     OutlinedTextField(
                         value = apiKeyInput,
@@ -160,12 +162,23 @@ fun GlobalAiScreen(viewModel: StockViewModel, onExport: (String, String) -> Unit
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
+                    Spacer(Modifier.height(16.dp))
+                    Text("Dados de mercado: a Brapi preenche cotações e dados fundamentalistas automaticamente.", fontSize = 12.sp, color = Color.Gray)
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = brapiTokenInput,
+                        onValueChange = { brapiTokenInput = it },
+                        label = { Text("Token Brapi (brapi.dev)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
                 }
             },
             confirmButton = {
                 Button(onClick = {
                     viewModel.geminiApiKey = apiKeyInput
                     viewModel.deepseekApiKey = deepseekKeyInput
+                    viewModel.brapiToken = brapiTokenInput
                     showSettings = false
                 }) { Text("Salvar") }
             },
@@ -272,7 +285,7 @@ fun AssetListScreen(
     onAssetClick: () -> Unit = {},
     onExport: (String, String) -> Unit = { _, _ -> },
     onImport: (onResult: (String) -> Unit) -> Unit = {},
-    onImportB3: (onResult: (ByteArray, String) -> Unit) -> Unit = { _ -> },
+    onImportB3: (onResult: (List<ImportFile>) -> Unit) -> Unit = { _ -> },
     currentFilter: String = "Todos"
 ) {
     val assets by viewModel.allAssets.collectAsState()
@@ -296,7 +309,7 @@ fun AssetListScreen(
     var showImportSuccess by rememberSaveable { mutableStateOf(false) }
     var showExportSuccess by rememberSaveable { mutableStateOf(false) }
     var importDataPending by remember { mutableStateOf<String?>(null) }
-    var b3SummaryPending by remember { mutableStateOf<B3ImportSummary?>(null) }
+    var spreadsheetSummaryPending by remember { mutableStateOf<SpreadsheetImportSummary?>(null) }
     var showResearchSummary by rememberSaveable { mutableStateOf<Triple<Int, Int, String?>?>(null) }
 
     LaunchedEffect(Unit) {
@@ -400,50 +413,29 @@ fun AssetListScreen(
         )
     }
 
-    if (b3SummaryPending != null) {
-        val summary = b3SummaryPending!!
+    if (spreadsheetSummaryPending != null) {
+        val summary = spreadsheetSummaryPending!!
         val selectedOrphans = remember(summary) {
             mutableStateMapOf<String, Boolean>().apply {
                 summary.orphanAssets.forEach { put(it, true) }
             }
         }
         AlertDialog(
-            onDismissRequest = { b3SummaryPending = null },
+            onDismissRequest = { spreadsheetSummaryPending = null },
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.CloudUpload, null, tint = Color(0xFF1E88E5), modifier = Modifier.size(24.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Importação da B3", color = MaterialTheme.colorScheme.onSurface)
+                    Text("Importação de Planilhas", color = MaterialTheme.colorScheme.onSurface)
                 }
             },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     Text(
-                        "✅ ${summary.totalProcessed} ativo(s) processado(s) da B3 com sucesso!",
+                        "✅ ${summary.filesProcessed} planilha(s) processada(s): ${summary.updatedAssets.size} ativo(s) atualizado(s) e ${summary.newAssets.size} novo(s) cadastrado(s).",
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Spacer(Modifier.height(8.dp))
-                    if (summary.declaredTotal != null && summary.declaredTotal > 0.0) {
-                        Text(
-                            "• Total Declarado na B3: R$ ${formatBR(summary.declaredTotal)}",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            "• Total Calculado dos Ativos: R$ ${formatBR(summary.calculatedTotal)}",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (summary.errors.any { it.contains("Divergência") }) Color.Red else MaterialTheme.colorScheme.primary
-                        )
-                    } else {
-                        Text(
-                            "• Total Calculado dos Ativos: R$ ${formatBR(summary.calculatedTotal)}",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
                     Spacer(Modifier.height(8.dp))
                     if (summary.errors.isNotEmpty()) {
                         summary.errors.forEach { err ->
@@ -452,23 +444,15 @@ fun AssetListScreen(
                         Spacer(Modifier.height(8.dp))
                     }
                     if (summary.updatedAssets.isNotEmpty()) {
-                        Text(
-                            "• Cotas atualizadas: ${summary.updatedAssets.joinToString(", ")}",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                        Text("• Cotas atualizadas: ${summary.updatedAssets.joinToString(", ")}", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
                     }
                     if (summary.newAssets.isNotEmpty()) {
-                        Text(
-                            "• Novos ativos cadastrados: ${summary.newAssets.joinToString(", ")}",
-                            fontSize = 12.sp,
-                            color = Color(0xFF2E7D32)
-                        )
+                        Text("• Novos ativos cadastrados: ${summary.newAssets.joinToString(", ")}", fontSize = 12.sp, color = Color(0xFF2E7D32))
                     }
                     if (summary.orphanAssets.isNotEmpty()) {
                         Spacer(Modifier.height(12.dp))
                         Text(
-                            "🗑️ Ativos antigos não encontrados na nova planilha B3 (${summary.orphanAssets.size}):",
+                            "🗑️ Ativos na carteira ausentes das planilhas (${summary.orphanAssets.size}):",
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp,
                             color = Color(0xFFE65100)
@@ -484,19 +468,9 @@ fun AssetListScreen(
                                     checked = checked,
                                     onCheckedChange = { selectedOrphans[ticker] = it }
                                 )
-                                Text("Remover ativo antigo: $ticker", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
+                                Text("Remover ativo: $ticker", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
                             }
                         }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Text("Detalhamento dos Ativos:", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                    summary.items.forEach { item ->
-                        Text(
-                            "• ${item.ticker}: ${formatBR(item.sharesCount, true)} cota(s)" +
-                                    if (item.averagePrice > 0) " @ R$ ${formatBR(item.averagePrice)}" else "",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
                     }
                 }
             },
@@ -506,9 +480,9 @@ fun AssetListScreen(
                     if (toDelete.isNotEmpty()) {
                         viewModel.deleteAssets(toDelete)
                     }
-                    b3SummaryPending = null
+                    spreadsheetSummaryPending = null
                 }) {
-                    Text("Concluído e Limpar Selecionados")
+                    Text("Concluído")
                 }
             }
         )
@@ -562,11 +536,11 @@ fun AssetListScreen(
                     onDismissRequest = { showOverflowMenu = false }
                 ) {
                     DropdownMenuItem(
-                        text = { Text("Importar B3 (Excel/CSV)", fontSize = 13.sp) },
+                        text = { Text("Importar Planilhas", fontSize = 13.sp) },
                         leadingIcon = { Icon(Icons.Default.CloudUpload, contentDescription = null, tint = Color(0xFF1E88E5)) },
                         onClick = {
                             showOverflowMenu = false
-                            onImportB3 { bytes, _ -> viewModel.importB3File(bytes) { summary -> b3SummaryPending = summary } }
+                            onImportB3 { files -> viewModel.importSpreadsheets(files) { summary -> spreadsheetSummaryPending = summary } }
                         }
                     )
                     DropdownMenuItem(
@@ -1361,6 +1335,7 @@ fun StockAnalysisScreen(viewModel: StockViewModel) {
 fun ScoreHeader(data: AssetData, finalScore: Double, viewModel: StockViewModel, onSave: (AssetData) -> Unit) {
     val aiStatus by viewModel.aiStatus.collectAsState()
     val isResearching = aiStatus.startsWith("Pesquisando")
+    val isFetchingBrapi = aiStatus.startsWith("Buscando na Brapi")
     val motorScore = remember(data) {
         val raw = when(data) {
             is AssetData.Stock -> data.copy(userScore = 0.0, marketScore = 0.0, userScorePriority = false, userScoreAverage = false)
@@ -1422,20 +1397,37 @@ fun ScoreHeader(data: AssetData, finalScore: Double, viewModel: StockViewModel, 
             ScoreIndicator("FINAL", finalScore, Color(0xFF2E7D32), true)
         }
         Spacer(Modifier.height(12.dp))
-        Button(
-            onClick = { viewModel.researchMarketScore(data.ticker) },
-            enabled = !isResearching,
-            modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE65100))
-        ) {
-            if (isResearching) {
-                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
-                Spacer(Modifier.width(8.dp))
-            } else {
-                Icon(Icons.Default.Public, null, modifier = Modifier.size(18.dp), tint = Color.White)
-                Spacer(Modifier.width(8.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = { viewModel.fetchBrapi(data.ticker) },
+                enabled = !isFetchingBrapi,
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1976D2))
+            ) {
+                if (isFetchingBrapi) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
+                    Spacer(Modifier.width(8.dp))
+                } else {
+                    Icon(Icons.Default.CloudDownload, null, modifier = Modifier.size(18.dp), tint = Color.White)
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(if (isFetchingBrapi) "Buscando..." else "Brapi", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             }
-            Text(if (isResearching) "Pesquisando nota de mercado..." else "Obter Nota de Mercado (IA)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Button(
+                onClick = { viewModel.researchMarketScore(data.ticker) },
+                enabled = !isResearching,
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE65100))
+            ) {
+                if (isResearching) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
+                    Spacer(Modifier.width(8.dp))
+                } else {
+                    Icon(Icons.Default.Public, null, modifier = Modifier.size(18.dp), tint = Color.White)
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(if (isResearching) "Pesquisando..." else "Mercado (IA)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            }
         }
         AssetDetails(data)
     }
