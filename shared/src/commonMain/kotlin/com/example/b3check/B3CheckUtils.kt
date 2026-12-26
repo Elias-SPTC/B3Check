@@ -64,3 +64,12 @@ fun parseBR(v: String, unitScale: Double = 1.0): Double {
     } catch (e: Exception) { 0.0 }
 }
 
+/** Retorna o lucro/prejuízo (R$ e %) ou vazio quando não há custo médio/quantidade. */
+fun formatPnL(asset: AssetData): String {
+    if (asset.averageCost <= 0.0 || asset.sharesCount <= 0.0) return ""
+    val pnl = (asset.currentPrice - asset.averageCost) * asset.sharesCount
+    val pct = if (asset.averageCost > 0.0) (asset.currentPrice / asset.averageCost - 1.0) * 100.0 else 0.0
+    val sign = if (pnl >= 0) "+" else "-"
+    return "$sign R$ ${formatBR(kotlin.math.abs(pnl))} ($sign${formatBR(kotlin.math.abs(pct))}%)"
+}
+

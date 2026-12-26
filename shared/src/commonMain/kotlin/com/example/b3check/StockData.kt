@@ -1,6 +1,6 @@
 package com.example.b3check
 
-enum class FieldSource { INTERNET, SIMULATION, USER, DIVERGENT, AI }
+enum class FieldSource { INTERNET, SIMULATION, USER, DIVERGENT, AI, BRAPI, SPREADSHEET, CALCULATED }
 
 sealed class AssetData {
     abstract val ticker: String
@@ -11,6 +11,7 @@ sealed class AssetData {
     abstract val isInPortfolio: Boolean
     abstract val isInert: Boolean 
     abstract val sharesCount: Double
+    abstract val averageCost: Double
     abstract val userScore: Double
     abstract val marketScore: Double
     abstract val userScorePriority: Boolean
@@ -59,6 +60,9 @@ sealed class AssetData {
         val baselIndex: Double = 0.0,
         val defaultRate: Double = 0.0,
         val netInterestMargin: Double = 0.0,
+        val roic: Double = 0.0,
+        val evEbitda: Double = 0.0,
+        val currentRatio: Double = 0.0,
         val grahamPrice: Double = 0.0,
         val bazinPrice: Double = 0.0,
         val valuationSource: String = "",
@@ -66,6 +70,7 @@ sealed class AssetData {
         override val isInPortfolio: Boolean = false,
         override val isInert: Boolean = false,
         override val sharesCount: Double = 0.0,
+        override val averageCost: Double = 0.0,
         override val userScore: Double = 0.0,
         override val marketScore: Double = 0.0,
         override val userScorePriority: Boolean = false,
@@ -99,6 +104,7 @@ sealed class AssetData {
         override val isInPortfolio: Boolean = false,
         override val isInert: Boolean = false,
         override val sharesCount: Double = 0.0,
+        override val averageCost: Double = 0.0,
         override val userScore: Double = 0.0,
         override val marketScore: Double = 0.0,
         override val userScorePriority: Boolean = false,
@@ -121,6 +127,7 @@ sealed class AssetData {
         override val isInPortfolio: Boolean = false,
         override val isInert: Boolean = false,
         override val sharesCount: Double = 0.0,
+        override val averageCost: Double = 0.0,
         override val userScore: Double = 0.0,
         override val marketScore: Double = 0.0,
         override val userScorePriority: Boolean = false,
@@ -139,6 +146,7 @@ sealed class AssetData {
         override val isInPortfolio: Boolean = false,
         override val isInert: Boolean = false,
         override val sharesCount: Double = 0.0,
+        override val averageCost: Double = 0.0,
         override val userScore: Double = 0.0,
         override val marketScore: Double = 0.0,
         override val userScorePriority: Boolean = false,

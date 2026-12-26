@@ -10,7 +10,7 @@ interface BrapiService {
         @Path("ticker") ticker: String,
         @Query("token") token: String,
         @Query("modules") modules: String = "financialData,defaultKeyStatistics",
-        @Query("fundamental") fundamental: Boolean = true
+        @Query("fundamental") fundamental: Boolean = false
     ): BrapiResponse
 }
 
@@ -96,7 +96,7 @@ fun AssetDto.toAssetData(): AssetData {
     // Monta fieldSources somente para os campos que a API realmente devolveu (não-nulos)
     fun src(vararg pairs: Pair<String, Any?>): Map<String, FieldSource> {
         val m = mutableMapOf<String, FieldSource>()
-        pairs.forEach { (k, v) -> if (v != null) m[k] = FieldSource.INTERNET }
+        pairs.forEach { (k, v) -> if (v != null) m[k] = FieldSource.BRAPI }
         return m
     }
 

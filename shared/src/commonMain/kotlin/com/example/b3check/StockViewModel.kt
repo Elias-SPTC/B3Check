@@ -98,6 +98,24 @@ class StockViewModel(private val db: AssetDataSource, private val marketFetcher:
     }
 
     fun fetchBrapiAll(onComplete: (updatedCount: Int, totalCount: Int, errorMsg: String?) -> Unit = { _, _, _ -> }) {
+        fetchBrapiInternal(onlyMissing = false, onComplete)
+    }
+
+    fun fetchBrapiMissing(onComplete: (updatedCount: Int, totalCount: Int, errorMsg: String?) -> Unit = { _, _, _ -> }) {
+        fetchBrapiInternal(onlyMissing = true, onComplete)
+    }
+
+    private fun isMissingBrapiData(asset: AssetData): Boolean {
+        if (asset.currentPrice <= 0.0) return true
+        return when (asset) {
+            is AssetData.Stock -> asset.pvp <= 0.0 || asset.pl <= 0.0 || asset.roe <= 0.0 || asset.dividendYield <= 0.0
+            is AssetData.Fii -> asset.pvp <= 0.0 || asset.yield12m <= 0.0
+            is AssetData.Etf -> false
+            is AssetData.Bdr -> asset.dividendYield <= 0.0
+        }
+    }
+
+    private fun fetchBrapiInternal(onlyMissing: Boolean, onComplete: (updatedCount: Int, totalCount: Int, errorMsg: String?) -> Unit) {
         val fetcher = marketFetcher
         if (fetcher == null) {
             _aiStatus.value = "Brapi indisponível"
@@ -110,11 +128,13 @@ class StockViewModel(private val db: AssetDataSource, private val marketFetcher:
             return
         }
         viewModelScope.launch {
-            val assets = db.getAllAssets()
+            val all = db.getAllAssets()
+            val targets = if (onlyMissing) all.filter { isMissingBrapiData(it) } else all
             var updated = 0
             val errors = mutableListOf<String>()
-            assets.forEachIndexed { i, asset ->
-                _aiStatus.value = "Brapi ${i + 1}/${assets.size}..."
+            for (i in targets.indices) {
+                val asset = targets[i]
+                _aiStatus.value = "Brapi ${i + 1}/${targets.size}..."
                 try {
                     val fetched = fetcher.fetch(asset.ticker, brapiToken)
                     if (fetched != null) {
@@ -127,12 +147,18 @@ class StockViewModel(private val db: AssetDataSource, private val marketFetcher:
                         errors.add("${asset.ticker}: não encontrado")
                     }
                 } catch (e: Exception) {
-                    errors.add("${asset.ticker}: ${e.message}")
+                    val msg = e.message ?: ""
+                    if (msg.contains("403") || msg.contains("429")) {
+                        errors.add("Brapi bloqueou as consultas (HTTP 403/429): token inválido, cota esgotada ou bloqueio temporário de IP. Aguarde um pouco e tente novamente.")
+                        break
+                    }
+                    errors.add("${asset.ticker}: $msg")
                 }
+                kotlinx.coroutines.delay(500)
             }
             loadAllAssets()
             _aiStatus.value = "Pronto"
-            onComplete(updated, assets.size, if (errors.isEmpty()) null else "Falhas: ${errors.joinToString(", ")}")
+            onComplete(updated, targets.size, if (errors.isEmpty()) null else "Falhas: ${errors.joinToString(", ")}")
         }
     }
 
@@ -170,7 +196,8 @@ class StockViewModel(private val db: AssetDataSource, private val marketFetcher:
                 name = takeName(fetched.name, fetched.ticker, existing.name),
                 currentPrice = takePrice(fetched.currentPrice, existing.currentPrice),
                 pvp = take("pvp", fetched.pvp, existing.pvp),
-                yield12m = take("y12", fetched.yield12m, existing.yield12m)
+                yield12m = take("y12", fetched.yield12m, existing.yield12m),
+                aum = take("aum", fetched.aum, existing.aum)
             )
             existing is AssetData.Etf && fetched is AssetData.Etf -> existing.copy(
                 name = takeName(fetched.name, fetched.ticker, existing.name),
@@ -320,7 +347,7 @@ class StockViewModel(private val db: AssetDataSource, private val marketFetcher:
             val details = when(asset) {
                 is AssetData.Stock -> {
                     val kind = classifyStock(asset.sector, asset.subSector)
-                    val base = "Setor: ${asset.sector}/${asset.subSector}, ROE: ${formatBR(asset.roe*100)}%, P/L: ${formatBR(asset.pl)}, P/VP: ${formatBR(asset.pvp)}, DY: ${formatBR(asset.dividendYield*100)}%, DY5a: ${formatBR(asset.dividendYield5Years*100)}%, Payout: ${formatBR(asset.payout*100)}%, CAGR Lucro: ${formatBR(asset.cagrProfit5Years*100)}%, Vol: ${formatSmart(asset.avgDailyVolume)}, Patr: ${formatSmart(asset.netEquity)}, Bazin: ${formatBR(asset.bazinPrice)}, Graham: ${formatBR(asset.grahamPrice)}"
+                    val base = "Setor: ${asset.sector}/${asset.subSector}, ROE: ${formatBR(asset.roe*100)}%, ROIC: ${formatBR(asset.roic*100)}%, P/L: ${formatBR(asset.pl)}, P/VP: ${formatBR(asset.pvp)}, EV/EBITDA: ${formatBR(asset.evEbitda)}, Liq. Corrente: ${formatBR(asset.currentRatio)}, DY: ${formatBR(asset.dividendYield*100)}%, DY5a: ${formatBR(asset.dividendYield5Years*100)}%, Payout: ${formatBR(asset.payout*100)}%, CAGR Lucro: ${formatBR(asset.cagrProfit5Years*100)}%, Vol: ${formatSmart(asset.avgDailyVolume)}, Patr: ${formatSmart(asset.netEquity)}, Bazin: ${formatBR(asset.bazinPrice)}, Graham: ${formatBR(asset.grahamPrice)}"
                     when (kind) {
                         StockKind.BANK -> "$base, Basileia: ${formatBR(asset.baselIndex*100)}%, Inadimplência: ${formatBR(asset.defaultRate*100)}%, NIM: ${formatBR(asset.netInterestMargin*100)}%"
                         StockKind.FINANCIAL -> base
@@ -637,6 +664,10 @@ class StockViewModel(private val db: AssetDataSource, private val marketFetcher:
                     val m = if (data.roe >= meta) 1.0 else if (data.roe < meta * 0.6) -1.0 else 0.0
                     indicatorResults.add(Triple("ROE: ${formatBR(data.roe*100)}%", w, m))
                 }
+                if (isFilled("roic", data.roic)) {
+                    val m = if (data.roic >= 0.15) 1.0 else if (data.roic < 0.08) -1.0 else 0.0
+                    indicatorResults.add(Triple("ROIC: ${formatBR(data.roic*100)}%", 1.0, m))
+                }
                 if (isBank) {
                     if (isFilled("basel", data.baselIndex)) {
                         val m = if (data.baselIndex >= 0.14) 1.0 else if (data.baselIndex < 0.11) -1.0 else 0.0
@@ -665,6 +696,14 @@ class StockViewModel(private val db: AssetDataSource, private val marketFetcher:
                 if (!isFinancial && isFilled("ml", data.netMargin)) {
                     val m = if (data.netMargin > 0.12) 1.0 else if (data.netMargin < 0.05) -1.0 else 0.0
                     indicatorResults.add(Triple("Margem Líquida", 1.0, m))
+                }
+                if (!isFinancial && isFilled("evEbitda", data.evEbitda)) {
+                    val m = if (data.evEbitda < 8.0) 1.0 else if (data.evEbitda > 15.0) -1.0 else 0.0
+                    indicatorResults.add(Triple("EV/EBITDA", 1.0, m))
+                }
+                if (!isFinancial && isFilled("currentRatio", data.currentRatio)) {
+                    val m = if (data.currentRatio >= 1.5) 1.0 else if (data.currentRatio < 0.8) -1.0 else 0.0
+                    indicatorResults.add(Triple("Liquidez Corrente", 1.0, m))
                 }
                 if (isFilled("cLuc", data.cagrProfit5Years)) {
                     val m = if (data.cagrProfit5Years >= 0.08) 1.0 else if (data.cagrProfit5Years < 0) -1.0 else 0.0
@@ -862,6 +901,12 @@ class StockViewModel(private val db: AssetDataSource, private val marketFetcher:
                     errors = errors
                 )
             )
+
+            // Preenche automaticamente os parâmetros que ficaram faltando via Brapi
+            val missingCount = db.getAllAssets().count { isMissingBrapiData(it) }
+            if (missingCount > 0 && brapiToken.isNotBlank() && marketFetcher != null) {
+                fetchBrapiMissing()
+            }
         }
     }
 
@@ -886,6 +931,10 @@ class StockViewModel(private val db: AssetDataSource, private val marketFetcher:
                     else -> AssetData.Stock(item.ticker, item.rawName.ifBlank { item.ticker }, item.averagePrice, sharesCount = item.sharesCount, isInPortfolio = true)
                 }
             }
+            val sources = (updated.fieldSources ?: emptyMap()).toMutableMap()
+            sources["currentPrice"] = FieldSource.SPREADSHEET
+            sources["sharesCount"] = FieldSource.SPREADSHEET
+            updated.fieldSources = sources
             db.saveAsset(updated)
             if (updated.currentPrice <= 0.0) {
                 lookupTicker(updated.ticker)
@@ -897,10 +946,14 @@ class StockViewModel(private val db: AssetDataSource, private val marketFetcher:
         val errors = mutableListOf<String>()
         for (row in rows) {
             try {
+                val values = row.values.toMutableMap()
+                if (row.currentPrice > 0.0) values["currentPrice"] = row.currentPrice
+                if (row.sharesCount > 0.0) values["sharesCount"] = row.sharesCount
+                if (row.averageCost > 0.0) values["averageCost"] = row.averageCost
                 val existing = db.getAsset(row.ticker)
                 val merged = if (existing != null) {
                     updatedTickers.add(row.ticker)
-                    applyFundamentals(existing, row.values)
+                    applyFundamentals(existing, values)
                 } else {
                     newTickers.add(row.ticker)
                     val name = row.name.ifBlank { row.ticker }
@@ -911,9 +964,18 @@ class StockViewModel(private val db: AssetDataSource, private val marketFetcher:
                         "BDR" -> AssetData.Bdr(row.ticker, name, 0.0)
                         else -> AssetData.Stock(row.ticker, name, 0.0)
                     }
-                    applyFundamentals(skeleton, row.values)
+                    applyFundamentals(skeleton, values)
                 }
-                val sanitized = sanitizeAsset(merged)
+                // Aplica a classificação (setor/subsetor) vinda da planilha apenas se o ativo ainda não tiver uma.
+                val withSector = if (row.sector.isNotBlank() && merged.sector.isBlank()) {
+                    when (merged) {
+                        is AssetData.Stock -> merged.copy(sector = row.sector, subSector = row.subSector)
+                        is AssetData.Fii -> merged.copy(sector = row.sector, subSector = row.subSector)
+                        is AssetData.Etf -> merged.copy(sector = row.sector, subSector = row.subSector)
+                        is AssetData.Bdr -> merged.copy(sector = row.sector, subSector = row.subSector)
+                    }
+                } else merged
+                val sanitized = sanitizeAsset(withSector)
                 sanitized.lastUpdated = System.currentTimeMillis()
                 db.saveAsset(sanitized)
             } catch (e: Exception) {
@@ -934,6 +996,9 @@ class StockViewModel(private val db: AssetDataSource, private val marketFetcher:
         val sources = (asset.fieldSources ?: emptyMap()).toMutableMap()
         val result: AssetData = when (asset) {
             is AssetData.Stock -> asset.copy(
+                currentPrice = values["currentPrice"] ?: asset.currentPrice,
+                sharesCount = values["sharesCount"] ?: asset.sharesCount,
+                averageCost = values["averageCost"] ?: asset.averageCost,
                 lpa = values["lpa"] ?: asset.lpa,
                 vpa = values["vpa"] ?: asset.vpa,
                 pl = values["pl"] ?: asset.pl,
@@ -948,6 +1013,9 @@ class StockViewModel(private val db: AssetDataSource, private val marketFetcher:
                 baselIndex = values["basel"] ?: asset.baselIndex,
                 defaultRate = values["def"] ?: asset.defaultRate,
                 netInterestMargin = values["nim"] ?: asset.netInterestMargin,
+                roic = values["roic"] ?: asset.roic,
+                evEbitda = values["evEbitda"] ?: asset.evEbitda,
+                currentRatio = values["currentRatio"] ?: asset.currentRatio,
                 cagrProfit5Years = values["cLuc"] ?: asset.cagrProfit5Years,
                 cagrRevenue5Years = values["cRec"] ?: asset.cagrRevenue5Years,
                 avgDailyVolume = values["vol"] ?: asset.avgDailyVolume,
@@ -956,6 +1024,9 @@ class StockViewModel(private val db: AssetDataSource, private val marketFetcher:
                 bazinPrice = values["bazin"] ?: asset.bazinPrice
             )
             is AssetData.Fii -> asset.copy(
+                currentPrice = values["currentPrice"] ?: asset.currentPrice,
+                sharesCount = values["sharesCount"] ?: asset.sharesCount,
+                averageCost = values["averageCost"] ?: asset.averageCost,
                 pvp = values["pvp"] ?: asset.pvp,
                 vacancy = values["vac"] ?: asset.vacancy,
                 yield12m = values["y12"] ?: asset.yield12m,
@@ -968,6 +1039,9 @@ class StockViewModel(private val db: AssetDataSource, private val marketFetcher:
                 avgDailyVolume = values["vol"] ?: asset.avgDailyVolume
             )
             is AssetData.Etf -> asset.copy(
+                currentPrice = values["currentPrice"] ?: asset.currentPrice,
+                sharesCount = values["sharesCount"] ?: asset.sharesCount,
+                averageCost = values["averageCost"] ?: asset.averageCost,
                 adminFee = values["aFee"] ?: asset.adminFee,
                 trackingError = values["te"] ?: asset.trackingError,
                 avgDailyVolume = values["vol"] ?: asset.avgDailyVolume,
@@ -975,12 +1049,15 @@ class StockViewModel(private val db: AssetDataSource, private val marketFetcher:
                 numberOfHoldings = values["hold"]?.toInt() ?: asset.numberOfHoldings
             )
             is AssetData.Bdr -> asset.copy(
+                currentPrice = values["currentPrice"] ?: asset.currentPrice,
+                sharesCount = values["sharesCount"] ?: asset.sharesCount,
+                averageCost = values["averageCost"] ?: asset.averageCost,
                 dividendYield = values["dy"] ?: asset.dividendYield,
                 avgDailyVolume = values["vol"] ?: asset.avgDailyVolume
             )
         }
-        val infoKeys = setOf("roic", "roa", "mb", "mEbitda", "grossDebt", "marketCap")
-        values.keys.forEach { k -> if (k !in infoKeys) sources[k] = FieldSource.INTERNET }
+        val infoKeys = setOf("roa", "mb", "mEbitda", "grossDebt", "marketCap")
+        values.keys.forEach { k -> if (k !in infoKeys) sources[k] = FieldSource.SPREADSHEET }
         result.fieldSources = sources
         result.pros = asset.pros; result.cons = asset.cons; result.neutros = asset.neutros
         result.qualitativeInsights = asset.qualitativeInsights; result.lastUpdated = asset.lastUpdated

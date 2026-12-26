@@ -608,6 +608,14 @@ fun AssetListScreen(
                         }
                     )
                     DropdownMenuItem(
+                        text = { Text("Brapi (apenas faltantes)", fontSize = 13.sp) },
+                        leadingIcon = { Icon(Icons.Default.CloudDownload, contentDescription = null, tint = Color(0xFF2E7D32)) },
+                        onClick = {
+                            showOverflowMenu = false
+                            viewModel.fetchBrapiMissing { updated, total, err -> showBrapiSummary = Triple(updated, total, err) }
+                        }
+                    )
+                    DropdownMenuItem(
                         text = { Text("Relatório de Integridade", fontSize = 13.sp) },
                         leadingIcon = { Icon(Icons.Default.List, contentDescription = null, tint = Color(0xFFE65100)) },
                         onClick = {
@@ -917,18 +925,20 @@ fun InvestScreen(viewModel: StockViewModel, currentFilter: String = "Todos") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.TrendingUp, null, tint = Color(0xFF1976D2), modifier = Modifier.size(24.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("🎯 Top 10 Oportunidades", color = MaterialTheme.colorScheme.onSurface)
+                    Text("🎯 Oportunidades (${topOpps.size})", color = MaterialTheme.colorScheme.onSurface)
                 }
             },
             text = {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState()).heightIn(max = 450.dp)) {
-                    Text(
-                        "Selecione os ativos para incluí-los no Simulador de Aportes:",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    topOpps.forEachIndexed { index, asset ->
+                LazyColumn(modifier = Modifier.heightIn(max = 620.dp)) {
+                    item {
+                        Text(
+                            "Selecione os ativos para incluí-los no Simulador de Aportes:",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    itemsIndexed(topOpps) { index, asset ->
                         val score = viewModel.calculateScoreForAsset(asset)
                         val dy = when (asset) {
                             is AssetData.Stock -> asset.dividendYield
@@ -978,7 +988,7 @@ fun InvestScreen(viewModel: StockViewModel, currentFilter: String = "Todos") {
         ) {
             Icon(Icons.Default.TrendingUp, contentDescription = null, tint = Color.White)
             Spacer(Modifier.width(8.dp))
-            Text("🎯 Encontrar Melhores Oportunidades", color = Color.White, fontWeight = FontWeight.Bold)
+            Text("🎯 Oportunidades", color = Color.White, fontWeight = FontWeight.Bold)
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(if (isEditMode) "Edição Rápida" else "Simulador de Aportes", style = MaterialTheme.typography.titleLarge, color = Color(0xFF1976D2))
@@ -1507,8 +1517,8 @@ fun ManualEditor(data: AssetData, score: Double, onSave: (AssetData) -> Unit, on
             val isFinancial = isFinancialStock(kind)
             val isBank = kind == StockKind.BANK
 
-            mutableListOf("lpa", "vpa", "roe", "dy", "dy5", "pl", "pvp", "payout", "cLuc", "vol", "netEquity").apply {
-                if (!isFinancial) { add("de"); add("deEbitda"); add("cRec"); add("ml") }
+            mutableListOf("lpa", "vpa", "roe", "roic", "dy", "dy5", "pl", "pvp", "payout", "cLuc", "vol", "netEquity").apply {
+                if (!isFinancial) { add("de"); add("deEbitda"); add("cRec"); add("ml"); add("evEbitda"); add("currentRatio") }
                 if (isBank) { add("basel"); add("def"); add("nim") }
                 add("graham"); add("bazin")
             }
@@ -1524,10 +1534,12 @@ fun ManualEditor(data: AssetData, score: Double, onSave: (AssetData) -> Unit, on
         } else emptyList()
 
         fields.forEach { f -> sourceStates[f] = data.fieldSources?.get(f) }
+        sourceStates["currentPrice"] = data.fieldSources?.get("currentPrice")
+        sourceStates["sharesCount"] = data.fieldSources?.get("sharesCount")
         indicatorStates["cotas"] = formatBR(data.sharesCount, true)
 
         if (data is AssetData.Stock) {
-            indicatorStates["lpa"] = formatSmart(data.lpa, true); indicatorStates["vpa"] = formatSmart(data.vpa, true); indicatorStates["roe"] = formatBR(data.roe * 100, true); indicatorStates["dy"] = formatBR(data.dividendYield * 100, true); indicatorStates["dy5"] = formatBR(data.dividendYield5Years * 100, true); indicatorStates["de"] = formatSmart(data.debtToEquity, true); indicatorStates["deEbitda"] = formatSmart(data.debtToEbitda, true); indicatorStates["ml"] = formatBR(data.netMargin * 100, true); indicatorStates["pl"] = formatSmart(data.pl, true); indicatorStates["pvp"] = formatSmart(data.pvp, true); indicatorStates["payout"] = formatBR(data.payout * 100, true); indicatorStates["basel"] = formatBR(data.baselIndex * 100, true); indicatorStates["def"] = formatBR(data.defaultRate * 100, true); indicatorStates["nim"] = formatBR(data.netInterestMargin * 100, true); indicatorStates["graham"] = formatSmart(data.grahamPrice, true); indicatorStates["bazin"] = formatSmart(data.bazinPrice, true); indicatorStates["cLuc"] = formatBR(data.cagrProfit5Years * 100, true); indicatorStates["cRec"] = formatBR(data.cagrRevenue5Years * 100, true); indicatorStates["vol"] = formatSmart(data.avgDailyVolume, true); indicatorStates["netEquity"] = formatSmart(data.netEquity, true)
+            indicatorStates["lpa"] = formatSmart(data.lpa, true); indicatorStates["vpa"] = formatSmart(data.vpa, true); indicatorStates["roe"] = formatBR(data.roe * 100, true); indicatorStates["roic"] = formatBR(data.roic * 100, true); indicatorStates["evEbitda"] = formatSmart(data.evEbitda, true); indicatorStates["currentRatio"] = formatSmart(data.currentRatio, true); indicatorStates["dy"] = formatBR(data.dividendYield * 100, true); indicatorStates["dy5"] = formatBR(data.dividendYield5Years * 100, true); indicatorStates["de"] = formatSmart(data.debtToEquity, true); indicatorStates["deEbitda"] = formatSmart(data.debtToEbitda, true); indicatorStates["ml"] = formatBR(data.netMargin * 100, true); indicatorStates["pl"] = formatSmart(data.pl, true); indicatorStates["pvp"] = formatSmart(data.pvp, true); indicatorStates["payout"] = formatBR(data.payout * 100, true); indicatorStates["basel"] = formatBR(data.baselIndex * 100, true); indicatorStates["def"] = formatBR(data.defaultRate * 100, true); indicatorStates["nim"] = formatBR(data.netInterestMargin * 100, true); indicatorStates["graham"] = formatSmart(data.grahamPrice, true); indicatorStates["bazin"] = formatSmart(data.bazinPrice, true); indicatorStates["cLuc"] = formatBR(data.cagrProfit5Years * 100, true); indicatorStates["cRec"] = formatBR(data.cagrRevenue5Years * 100, true); indicatorStates["vol"] = formatSmart(data.avgDailyVolume, true); indicatorStates["netEquity"] = formatSmart(data.netEquity, true)
         } else if (data is AssetData.Fii) {
             indicatorStates["pvp"] = formatSmart(data.pvp, true); indicatorStates["vac"] = formatBR(data.vacancy * 100, true); indicatorStates["y12"] = formatBR(data.yield12m * 100, true); indicatorStates["y5"] = formatBR(data.avgYield5Years * 100, true); indicatorStates["vol"] = formatSmart(data.avgDailyVolume, true); indicatorStates["prop"] = data.propertyCount.toString(); indicatorStates["aum"] = formatSmart(data.aum, true); indicatorStates["mFee"] = formatBR(data.managementFee * 100, true); indicatorStates["walt"] = formatSmart(data.weightedLeaseTerm, true); indicatorStates["capRate"] = formatBR(data.capRate * 100, true); indicatorStates["mLev"] = formatBR(data.leverageValue * 100, true); indicatorStates["mType"] = data.managementType; indicatorStates["tScore"] = data.tenantScore.toString(); indicatorStates["lScore"] = data.leverageScore.toString()
         } else if (data is AssetData.Etf) {
@@ -1546,6 +1558,24 @@ fun ManualEditor(data: AssetData, score: Double, onSave: (AssetData) -> Unit, on
     var showSectorMenu by remember { mutableStateOf(false) }; var showSubSectorMenu by remember { mutableStateOf(false) }
 
     Column {
+        Row(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Fonte:", fontSize = 10.sp, color = Color.Gray)
+            Spacer(Modifier.width(6.dp))
+            Icon(Icons.Default.Edit, null, modifier = Modifier.size(10.dp), tint = MaterialTheme.colorScheme.secondary)
+            Text("Manual", fontSize = 10.sp, color = Color.Gray)
+            Spacer(Modifier.width(6.dp))
+            Icon(Icons.Default.Cloud, null, modifier = Modifier.size(10.dp), tint = Color(0xFF00897B))
+            Text("Brapi", fontSize = 10.sp, color = Color.Gray)
+            Spacer(Modifier.width(6.dp))
+            Icon(Icons.Default.GridOn, null, modifier = Modifier.size(10.dp), tint = Color(0xFF2E7D32))
+            Text("Planilha", fontSize = 10.sp, color = Color.Gray)
+            Spacer(Modifier.width(6.dp))
+            Icon(Icons.Default.AutoAwesome, null, modifier = Modifier.size(10.dp), tint = Color(0xFF1976D2))
+            Text("IA", fontSize = 10.sp, color = Color.Gray)
+            Spacer(Modifier.width(6.dp))
+            Icon(Icons.Default.Calculate, null, modifier = Modifier.size(10.dp), tint = Color(0xFF6A1B9A))
+            Text("Calculado", fontSize = 10.sp, color = Color.Gray)
+        }
         Row(verticalAlignment = Alignment.CenterVertically) { Text("Carteira", modifier = Modifier.weight(1f)); Switch(checked = inPortfolioState, onCheckedChange = { inPortfolioState = it }) }
         Row(verticalAlignment = Alignment.CenterVertically) { Text("Ativo Inerte", modifier = Modifier.weight(1f)); Switch(checked = isInertState, onCheckedChange = { isInertState = it }) }
         if (data is AssetData.Stock || data is AssetData.Fii) {
@@ -1561,7 +1591,7 @@ fun ManualEditor(data: AssetData, score: Double, onSave: (AssetData) -> Unit, on
                 }
             }
         }
-        EditRow("Nome", nameState) { nameState = it }; EditRow("Preço", priceState, true) { priceState = it }; EditRow("Cotas", indicatorStates["cotas"] ?: "", true) { indicatorStates["cotas"] = it }
+        EditRow("Nome", nameState) { nameState = it }; EditRow("Preço", priceState, true, sourceStates["currentPrice"]) { priceState = it; sourceStates["currentPrice"] = FieldSource.USER }; EditRow("Cotas", indicatorStates["cotas"] ?: "", true, sourceStates["sharesCount"]) { indicatorStates["cotas"] = it; sourceStates["sharesCount"] = FieldSource.USER }
         Spacer(modifier = Modifier.height(8.dp))
         Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Minha Nota", modifier = Modifier.weight(1f), fontSize = 12.sp)
@@ -1578,9 +1608,12 @@ fun ManualEditor(data: AssetData, score: Double, onSave: (AssetData) -> Unit, on
             EditRow("P/L", indicatorStates["pl"] ?: "", true, sourceStates["pl"]) { indicatorStates["pl"] = it; sourceStates["pl"] = FieldSource.USER }
             EditRow("P/VP", indicatorStates["pvp"] ?: "", true, sourceStates["pvp"]) { indicatorStates["pvp"] = it; sourceStates["pvp"] = FieldSource.USER }
             EditRow("ROE (%)", indicatorStates["roe"] ?: "", true, sourceStates["roe"]) { indicatorStates["roe"] = it; sourceStates["roe"] = FieldSource.USER }
+            EditRow("ROIC (%)", indicatorStates["roic"] ?: "", true, sourceStates["roic"]) { indicatorStates["roic"] = it; sourceStates["roic"] = FieldSource.USER }
             
             if (!isFinancial) {
                 EditRow("Margem (%)", indicatorStates["ml"] ?: "", true, sourceStates["ml"]) { indicatorStates["ml"] = it; sourceStates["ml"] = FieldSource.USER }
+                EditRow("EV/EBITDA", indicatorStates["evEbitda"] ?: "", true, sourceStates["evEbitda"]) { indicatorStates["evEbitda"] = it; sourceStates["evEbitda"] = FieldSource.USER }
+                EditRow("Liquidez Corrente", indicatorStates["currentRatio"] ?: "", true, sourceStates["currentRatio"]) { indicatorStates["currentRatio"] = it; sourceStates["currentRatio"] = FieldSource.USER }
                 EditRow("Dív. Líq./Patr.", indicatorStates["de"] ?: "", true, sourceStates["de"]) { indicatorStates["de"] = it; sourceStates["de"] = FieldSource.USER }
                 EditRow("Dív. Líq./EBITDA", indicatorStates["deEbitda"] ?: "", true, sourceStates["deEbitda"]) { indicatorStates["deEbitda"] = it; sourceStates["deEbitda"] = FieldSource.USER }
                 EditRow("CAGR Rec. (%)", indicatorStates["cRec"] ?: "", true, sourceStates["cRec"]) { indicatorStates["cRec"] = it; sourceStates["cRec"] = FieldSource.USER }
@@ -1672,6 +1705,9 @@ fun ManualEditor(data: AssetData, score: Double, onSave: (AssetData) -> Unit, on
                 baselIndex = parseBR(indicatorStates["basel"] ?: "0")/100, 
                 defaultRate = parseBR(indicatorStates["def"] ?: "0")/100, 
                 netInterestMargin = parseBR(indicatorStates["nim"] ?: "0")/100, 
+                roic = parseBR(indicatorStates["roic"] ?: "0")/100, 
+                evEbitda = parseBR(indicatorStates["evEbitda"] ?: "0"), 
+                currentRatio = parseBR(indicatorStates["currentRatio"] ?: "0"), 
                 grahamPrice = parseBR(indicatorStates["graham"] ?: "0"), 
                 bazinPrice = parseBR(indicatorStates["bazin"] ?: "0"), 
                 cagrProfit5Years = parseBR(indicatorStates["cLuc"] ?: "0")/100, 
@@ -1754,10 +1790,19 @@ fun EditRow(l: String, v: String, num: Boolean = false, source: FieldSource? = n
                 Text(l, fontSize = 12.sp)
                 if (source == FieldSource.AI) {
                     Spacer(Modifier.width(4.dp))
-                    Icon(Icons.Default.AutoAwesome, null, modifier = Modifier.size(14.dp), tint = Color(0xFF1976D2))
+                    Icon(Icons.Default.AutoAwesome, "Fonte: IA", modifier = Modifier.size(14.dp), tint = Color(0xFF1976D2))
                 } else if (source == FieldSource.USER) {
                     Spacer(Modifier.width(4.dp))
-                    Icon(Icons.Default.Edit, null, modifier = Modifier.size(12.dp), tint = MaterialTheme.colorScheme.secondary)
+                    Icon(Icons.Default.Edit, "Fonte: Manual", modifier = Modifier.size(12.dp), tint = MaterialTheme.colorScheme.secondary)
+                } else if (source == FieldSource.BRAPI) {
+                    Spacer(Modifier.width(4.dp))
+                    Icon(Icons.Default.Cloud, "Fonte: Brapi", modifier = Modifier.size(14.dp), tint = Color(0xFF00897B))
+                } else if (source == FieldSource.SPREADSHEET) {
+                    Spacer(Modifier.width(4.dp))
+                    Icon(Icons.Default.GridOn, "Fonte: Planilha", modifier = Modifier.size(14.dp), tint = Color(0xFF2E7D32))
+                } else if (source == FieldSource.CALCULATED) {
+                    Spacer(Modifier.width(4.dp))
+                    Icon(Icons.Default.Calculate, "Fonte: Calculado", modifier = Modifier.size(14.dp), tint = Color(0xFF6A1B9A))
                 }
             }
             if (magnitudeIndicator != null) {
@@ -1789,6 +1834,17 @@ fun EditRow(l: String, v: String, num: Boolean = false, source: FieldSource? = n
 fun AssetDetails(data: AssetData) {
     Column {
         DetailsRow("Preço Atual", formatBR(data.currentPrice))
+        val pnlText = formatPnL(data)
+        if (pnlText.isNotEmpty()) {
+            val isProfit = data.currentPrice >= data.averageCost
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Lucro/Prejuízo", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
+                Spacer(Modifier.width(4.dp))
+                Icon(Icons.Default.Calculate, "Calculado", modifier = Modifier.size(12.dp), tint = Color(0xFF6A1B9A))
+                Spacer(Modifier.weight(1f))
+                Text(pnlText, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (isProfit) Color(0xFF2E7D32) else Color(0xFFD32F2F))
+            }
+        }
         if (data is AssetData.Stock) {
             val kind = classifyStock(data.sector, data.subSector)
             DetailsRow("P/L", formatBR(data.pl))
