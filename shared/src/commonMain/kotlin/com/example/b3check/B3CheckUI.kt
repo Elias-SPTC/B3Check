@@ -91,7 +91,13 @@ fun MainContainer(
                     selected = currentTab == 5,
                     onClick = { currentTab = 5 },
                     icon = { Icon(Icons.Default.AutoAwesome, contentDescription = null) },
-                    label = { Text("IA Global", fontSize = 10.sp) }
+                    label = { Text("I.A.", fontSize = 10.sp) }
+                )
+                NavigationBarItem(
+                    selected = currentTab == 6,
+                    onClick = { currentTab = 6 },
+                    icon = { Icon(Icons.Default.AccountBalance, contentDescription = null) },
+                    label = { Text("Fixa", fontSize = 10.sp) }
                 )
             }
         }
@@ -123,6 +129,7 @@ fun MainContainer(
                     3 -> RecommendationsScreen(viewModel, currentFilter)
                     4 -> InvestScreen(viewModel, currentFilter)
                     5 -> GlobalAiScreen(viewModel, onExport)
+                    6 -> RendaFixaScreen(viewModel)
                 }
             }
         }
@@ -1906,4 +1913,190 @@ fun ProsConsSection(p: List<String>, c: List<String>, n: List<String>) {
         if (n.isNotEmpty()) n.forEach { Text("• $it", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface) }
         else Text("• Não foram encontrados pontos neutros.", fontSize = 11.sp, color = Color.Gray)
     }
+}
+
+@Composable
+fun RendaFixaScreen(viewModel: StockViewModel) {
+    val items by viewModel.rendaFixa.collectAsState()
+    val rates by viewModel.referenceRates.collectAsState()
+    var editingItem by remember { mutableStateOf<RendaFixa?>(null) }
+
+    LaunchedEffect(Unit) { viewModel.fetchReferenceRates() }
+
+    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+        Text("Renda Fixa", style = MaterialTheme.typography.titleLarge, color = Color(0xFF1976D2))
+        Spacer(Modifier.height(8.dp))
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+        ) {
+            Column(modifier = Modifier.padding(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Taxas de referência (Banco Central)", fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { viewModel.fetchReferenceRates() }) { Text("Atualizar", fontSize = 12.sp) }
+                }
+                Spacer(Modifier.height(4.dp))
+                DetailsRow("CDI/Selic (a.a.)", if (rates.cdiAnualPct > 0) "${formatBR(rates.cdiAnualPct)}%" else "—")
+                DetailsRow("IPCA 12m (a.a.)", if (rates.ipca12mPct > 0) "${formatBR(rates.ipca12mPct)}%" else "—")
+                if (rates.data.isNotBlank()) {
+                    Text("Atualizado em ${rates.data}", fontSize = 10.sp, color = Color.Gray)
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        if (items.isEmpty()) {
+            Text(
+                "Nenhum título de renda fixa importado.\nImporte a planilha da B3 (ela contém a aba \"Renda Fixa\").",
+                fontSize = 12.sp,
+                color = Color.Gray
+            )
+        } else {
+            LazyColumn(modifier = Modifier.weight(1f)) {
+                items(items.size) { idx ->
+                    val item = items[idx]
+                    val valorPrevisto = RendaFixaCalc.valorPrevisto(item, rates)
+                    val rent = RendaFixaCalc.rentabilidade(item)
+                    Card(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { editingItem = item },
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(item.produto, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                                Text(item.vencimento, fontSize = 11.sp, color = Color.Gray)
+                            }
+                            if (item.emissor.isNotBlank()) {
+                                Text(item.emissor, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            DetailsRow("Taxa contratada", RendaFixaCalc.taxaContratadaLabel(item))
+                            DetailsRow("Valor investido", "R$ ${formatBR(item.quantidade)}")
+                            DetailsRow("Valor atual", "R$ ${formatBR(item.valorAtual)}")
+                            if (valorPrevisto > 0) {
+                                DetailsRow("Valor previsto (vencimento)", "R$ ${formatBR(valorPrevisto)}", Color(0xFF2E7D32))
+                            }
+                            if (rent.first != 0.0) {
+                                DetailsRow("Rentabilidade acumulada", "${formatBR(rent.first * 100)}%")
+                                DetailsRow("Rentabilidade a.m.", "${formatBR(rent.second * 100)}%")
+                                DetailsRow("Rentabilidade a.a.", "${formatBR(rent.third * 100)}%")
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+            val totalInvestido = items.sumOf { it.quantidade }
+            val totalAtual = items.sumOf { it.valorAtual }
+            val totalPrevisto = items.sumOf { RendaFixaCalc.valorPrevisto(it, rates) }
+            val rentAcum = if (totalInvestido > 0) totalAtual / totalInvestido - 1.0 else 0.0
+            var pesoAm = 0.0
+            var pesoAa = 0.0
+            for (item in items) {
+                val rent = RendaFixaCalc.rentabilidade(item)
+                pesoAm += rent.second * item.quantidade
+                pesoAa += rent.third * item.quantidade
+            }
+            val rentAm = if (totalInvestido > 0) pesoAm / totalInvestido else 0.0
+            val rentAa = if (totalInvestido > 0) pesoAa / totalInvestido else 0.0
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Text("Totais da Renda Fixa", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp)
+                    Spacer(Modifier.height(6.dp))
+                    DetailsRow("Valor investido", "R$ ${formatBR(totalInvestido)}")
+                    DetailsRow("Valor atual", "R$ ${formatBR(totalAtual)}")
+                    if (totalPrevisto > 0) DetailsRow("Valor previsto (vencimento)", "R$ ${formatBR(totalPrevisto)}", Color(0xFF2E7D32))
+                    DetailsRow("Rentabilidade acumulada", "${formatBR(rentAcum * 100)}%")
+                    DetailsRow("Rentabilidade a.m. (média)", "${formatBR(rentAm * 100)}%")
+                    DetailsRow("Rentabilidade a.a. (média)", "${formatBR(rentAa * 100)}%")
+                }
+            }
+        }
+    }
+
+    editingItem?.let { item ->
+        RendaFixaEditor(item, onSave = { updated ->
+            val list = viewModel.rendaFixa.value.toMutableList()
+            val idx = list.indexOfFirst { it.codigo == item.codigo && it.produto == item.produto }
+            if (idx >= 0) list[idx] = updated
+            viewModel.saveRendaFixa(list)
+            editingItem = null
+        }, onDismiss = { editingItem = null })
+    }
+}
+
+@Composable
+fun RendaFixaEditor(item: RendaFixa, onSave: (RendaFixa) -> Unit, onDismiss: () -> Unit) {
+    var indexador by remember { mutableStateOf(item.indexador) }
+    var percentual by remember { mutableStateOf(item.percentualIndexador.toString()) }
+    var spread by remember { mutableStateOf(item.spread.toString()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Taxa contratada", color = MaterialTheme.colorScheme.onSurface) },
+        text = {
+            Column {
+                Text(item.produto, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Pré", "CDI", "IPCA").forEach { op ->
+                        FilterChip(
+                            selected = indexador == op,
+                            onClick = { indexador = op },
+                            label = { Text(op, fontSize = 12.sp) }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                if (indexador == "CDI") {
+                    OutlinedTextField(
+                        value = percentual,
+                        onValueChange = { percentual = it },
+                        label = { Text("% do CDI (ex.: 100, 105)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = spread,
+                        onValueChange = { spread = it },
+                        label = { Text("Spread (p.p., ex.: 1,5)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                } else if (indexador == "IPCA") {
+                    OutlinedTextField(
+                        value = spread,
+                        onValueChange = { spread = it },
+                        label = { Text("Spread sobre IPCA (p.p., ex.: 5,5)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                } else {
+                    OutlinedTextField(
+                        value = spread,
+                        onValueChange = { spread = it },
+                        label = { Text("Taxa pré a.a. (%, ex.: 13,5)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                val pct = percentual.replace(",", ".").toDoubleOrNull() ?: 100.0
+                val sp = spread.replace(",", ".").toDoubleOrNull() ?: 0.0
+                onSave(item.copy(indexador = indexador, percentualIndexador = pct, spread = sp))
+            }) { Text("Salvar") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
+    )
 }

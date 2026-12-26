@@ -2,11 +2,15 @@ package com.example.b3check
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 class StockViewModel(private val db: AssetDataSource, private val marketFetcher: MarketDataFetcher? = null) : ViewModel() {
+
+    private val gson = Gson()
 
     private val _uiState = MutableStateFlow<StockUiState>(StockUiState.Idle)
     val uiState: StateFlow<StockUiState> = _uiState.asStateFlow()
@@ -23,7 +27,62 @@ class StockViewModel(private val db: AssetDataSource, private val marketFetcher:
     private val _globalAiResponse = MutableStateFlow<String?>(null)
     val globalAiResponse: StateFlow<String?> = _globalAiResponse.asStateFlow()
 
-    init { loadAllAssets() }
+    private val _rendaFixa = MutableStateFlow<List<RendaFixa>>(emptyList())
+    val rendaFixa: StateFlow<List<RendaFixa>> = _rendaFixa.asStateFlow()
+
+    private val _referenceRates = MutableStateFlow<ReferenceRates>(ReferenceRates())
+    val referenceRates: StateFlow<ReferenceRates> = _referenceRates.asStateFlow()
+
+    init {
+        loadAllAssets()
+        loadRendaFixa()
+    }
+
+    fun loadRendaFixa() {
+        val json = db.getSettings("renda_fixa")
+        val list = if (json.isNotBlank()) {
+            try {
+                gson.fromJson<List<RendaFixa>>(json, object : TypeToken<List<RendaFixa>>() {}.type) ?: emptyList()
+            } catch (_: Exception) { emptyList() }
+        } else emptyList()
+        _rendaFixa.value = list
+    }
+
+    fun saveRendaFixa(items: List<RendaFixa>) {
+        _rendaFixa.value = items
+        db.saveSettings("renda_fixa", gson.toJson(items))
+    }
+
+    fun importRendaFixa(items: List<RendaFixa>) {
+        if (items.isEmpty()) return
+        val existing = _rendaFixa.value.toMutableList()
+        for (item in items) {
+            val idx = existing.indexOfFirst { it.codigo.isNotBlank() && it.codigo == item.codigo }
+            if (idx >= 0) {
+                val prev = existing[idx]
+                // A taxa contratada é editada manualmente (não vem da planilha), então
+                // preserva os campos manuais ao reimportar.
+                existing[idx] = item.copy(
+                    indexador = prev.indexador,
+                    percentualIndexador = prev.percentualIndexador,
+                    spread = prev.spread
+                )
+            } else {
+                existing.add(item)
+            }
+        }
+        saveRendaFixa(existing)
+    }
+
+    fun fetchReferenceRates() {
+        viewModelScope.launch {
+            _referenceRates.value = try {
+                ReferenceRatesService.fetch()
+            } catch (_: Exception) {
+                ReferenceRates()
+            }
+        }
+    }
 
     fun loadAllAssets() {
         viewModelScope.launch {
@@ -885,9 +944,18 @@ class StockViewModel(private val db: AssetDataSource, private val marketFetcher:
                 } catch (e: Exception) {
                     errors.add("Erro ao processar ${file.name}: ${e.message}")
                 }
+
+                // Extrai a aba "Renda Fixa" (se houver) e importa os títulos.
+                try {
+                    val rendaFixaItems = B3Importer.parseRendaFixa(file.bytes)
+                    if (rendaFixaItems.isNotEmpty()) {
+                        importRendaFixa(rendaFixaItems)
+                    }
+                } catch (_: Exception) {}
             }
 
             loadAllAssets()
+            loadRendaFixa()
 
             val allExisting = db.getAllAssets()
             val orphanAssets = allExisting.filter { it.ticker !in importedTickers && it.isInPortfolio }.map { it.ticker }
