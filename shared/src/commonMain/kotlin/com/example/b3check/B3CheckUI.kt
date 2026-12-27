@@ -12,7 +12,11 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Help
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.ShowChart
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -38,13 +42,14 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 fun MainContainer(
     dataSource: AssetDataSource,
     marketFetcher: MarketDataFetcher? = null,
+    bolsaiFetcher: MarketDataFetcher? = null,
     onExport: (json: String, defaultName: String) -> Unit = { _, _ -> },
     onImport: (onResult: (String) -> Unit) -> Unit = {},
     onImportB3: (onResult: (List<ImportFile>) -> Unit) -> Unit = { _ -> }
 ) {
     val viewModel: StockViewModel = viewModel(
         factory = viewModelFactory {
-            initializer { StockViewModel(dataSource, marketFetcher) }
+            initializer { StockViewModel(dataSource, marketFetcher, bolsaiFetcher) }
         }
     )
 
@@ -145,6 +150,7 @@ fun GlobalAiScreen(viewModel: StockViewModel, onExport: (String, String) -> Unit
     var apiKeyInput by remember { mutableStateOf(viewModel.geminiApiKey) }
     var deepseekKeyInput by remember { mutableStateOf(viewModel.deepseekApiKey) }
     var brapiTokenInput by remember { mutableStateOf(viewModel.brapiToken) }
+    var bolsaiKeyInput by remember { mutableStateOf(viewModel.bolsaiKey) }
 
     if (showSettings) {
         AlertDialog(
@@ -170,12 +176,20 @@ fun GlobalAiScreen(viewModel: StockViewModel, onExport: (String, String) -> Unit
                         singleLine = true
                     )
                     Spacer(Modifier.height(16.dp))
-                    Text("Dados de mercado: a Brapi preenche cotações e dados fundamentalistas automaticamente.", fontSize = 12.sp, color = Color.Gray)
+                    Text("Dados de mercado: a Brapi é a fonte principal e a Bolsai a alternativa automática em caso de falha.", fontSize = 12.sp, color = Color.Gray)
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = brapiTokenInput,
                         onValueChange = { brapiTokenInput = it },
                         label = { Text("Token Brapi (brapi.dev)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = bolsaiKeyInput,
+                        onValueChange = { bolsaiKeyInput = it },
+                        label = { Text("Chave Bolsai (usebolsai.com)") },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
@@ -186,6 +200,7 @@ fun GlobalAiScreen(viewModel: StockViewModel, onExport: (String, String) -> Unit
                     viewModel.geminiApiKey = apiKeyInput
                     viewModel.deepseekApiKey = deepseekKeyInput
                     viewModel.brapiToken = brapiTokenInput
+                    viewModel.bolsaiKey = bolsaiKeyInput
                     showSettings = false
                 }) { Text("Salvar") }
             },
@@ -368,7 +383,7 @@ fun AssetListScreen(
         AlertDialog(
             onDismissRequest = { showIntegrityReport = false },
             title = { Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.List, null, tint = Color(0xFFE65100), modifier = Modifier.size(24.dp))
+                Icon(Icons.AutoMirrored.Filled.List, null, tint = Color(0xFFE65100), modifier = Modifier.size(24.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Integridade", color = MaterialTheme.colorScheme.onSurface)
             }},
@@ -623,8 +638,24 @@ fun AssetListScreen(
                         }
                     )
                     DropdownMenuItem(
+                        text = { Text("Bolsai (Todos os Ativos)", fontSize = 13.sp) },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.ShowChart, contentDescription = null, tint = Color(0xFF3F51B5)) },
+                        onClick = {
+                            showOverflowMenu = false
+                            viewModel.fetchBolsaiAll { updated, total, err -> showBrapiSummary = Triple(updated, total, err) }
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Bolsai (apenas faltantes)", fontSize = 13.sp) },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.ShowChart, contentDescription = null, tint = Color(0xFF3F51B5)) },
+                        onClick = {
+                            showOverflowMenu = false
+                            viewModel.fetchBolsaiMissing { updated, total, err -> showBrapiSummary = Triple(updated, total, err) }
+                        }
+                    )
+                    DropdownMenuItem(
                         text = { Text("Relatório de Integridade", fontSize = 13.sp) },
-                        leadingIcon = { Icon(Icons.Default.List, contentDescription = null, tint = Color(0xFFE65100)) },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.List, contentDescription = null, tint = Color(0xFFE65100)) },
                         onClick = {
                             showOverflowMenu = false
                             showIntegrityReport = true
@@ -930,7 +961,7 @@ fun InvestScreen(viewModel: StockViewModel, currentFilter: String = "Todos") {
             onDismissRequest = { showTopOpportunities = false },
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.TrendingUp, null, tint = Color(0xFF1976D2), modifier = Modifier.size(24.dp))
+                    Icon(Icons.AutoMirrored.Filled.TrendingUp, null, tint = Color(0xFF1976D2), modifier = Modifier.size(24.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("🎯 Oportunidades (${topOpps.size})", color = MaterialTheme.colorScheme.onSurface)
                 }
@@ -993,7 +1024,7 @@ fun InvestScreen(viewModel: StockViewModel, currentFilter: String = "Todos") {
             modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1976D2))
         ) {
-            Icon(Icons.Default.TrendingUp, contentDescription = null, tint = Color.White)
+            Icon(Icons.AutoMirrored.Filled.TrendingUp, contentDescription = null, tint = Color.White)
             Spacer(Modifier.width(8.dp))
             Text("🎯 Oportunidades", color = Color.White, fontWeight = FontWeight.Bold)
         }
@@ -1392,6 +1423,7 @@ fun ScoreHeader(data: AssetData, finalScore: Double, viewModel: StockViewModel, 
     val aiStatus by viewModel.aiStatus.collectAsState()
     val isResearching = aiStatus.startsWith("Pesquisando")
     val isFetchingBrapi = aiStatus.startsWith("Buscando na Brapi")
+    val isFetchingBolsai = aiStatus.startsWith("Buscando na Bolsai")
     val motorScore = remember(data) {
         val raw = when(data) {
             is AssetData.Stock -> data.copy(userScore = 0.0, marketScore = 0.0, userScorePriority = false, userScoreAverage = false)
@@ -1462,12 +1494,21 @@ fun ScoreHeader(data: AssetData, finalScore: Double, viewModel: StockViewModel, 
             ) {
                 if (isFetchingBrapi) {
                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
-                    Spacer(Modifier.width(8.dp))
                 } else {
-                    Icon(Icons.Default.CloudDownload, null, modifier = Modifier.size(18.dp), tint = Color.White)
-                    Spacer(Modifier.width(8.dp))
+                    Text("Brapi", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
                 }
-                Text(if (isFetchingBrapi) "Buscando..." else "Brapi", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            }
+            Button(
+                onClick = { viewModel.fetchBolsai(data.ticker) },
+                enabled = !isFetchingBolsai,
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF3F51B5))
+            ) {
+                if (isFetchingBolsai) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
+                } else {
+                    Text("Bolsai", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+                }
             }
             Button(
                 onClick = { viewModel.researchMarketScore(data.ticker) },
@@ -1477,12 +1518,9 @@ fun ScoreHeader(data: AssetData, finalScore: Double, viewModel: StockViewModel, 
             ) {
                 if (isResearching) {
                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
-                    Spacer(Modifier.width(8.dp))
                 } else {
-                    Icon(Icons.Default.Public, null, modifier = Modifier.size(18.dp), tint = Color.White)
-                    Spacer(Modifier.width(8.dp))
+                    Text("Mercado", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
                 }
-                Text(if (isResearching) "Pesquisando..." else "Mercado (IA)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             }
         }
         AssetDetails(data)
@@ -1565,23 +1603,32 @@ fun ManualEditor(data: AssetData, score: Double, onSave: (AssetData) -> Unit, on
     var showSectorMenu by remember { mutableStateOf(false) }; var showSubSectorMenu by remember { mutableStateOf(false) }
 
     Column {
-        Row(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Fonte:", fontSize = 10.sp, color = Color.Gray)
-            Spacer(Modifier.width(6.dp))
-            Icon(Icons.Default.Edit, null, modifier = Modifier.size(10.dp), tint = MaterialTheme.colorScheme.secondary)
-            Text("Manual", fontSize = 10.sp, color = Color.Gray)
-            Spacer(Modifier.width(6.dp))
-            Icon(Icons.Default.Cloud, null, modifier = Modifier.size(10.dp), tint = Color(0xFF00897B))
-            Text("Brapi", fontSize = 10.sp, color = Color.Gray)
-            Spacer(Modifier.width(6.dp))
-            Icon(Icons.Default.GridOn, null, modifier = Modifier.size(10.dp), tint = Color(0xFF2E7D32))
-            Text("Planilha", fontSize = 10.sp, color = Color.Gray)
-            Spacer(Modifier.width(6.dp))
-            Icon(Icons.Default.AutoAwesome, null, modifier = Modifier.size(10.dp), tint = Color(0xFF1976D2))
-            Text("IA", fontSize = 10.sp, color = Color.Gray)
-            Spacer(Modifier.width(6.dp))
-            Icon(Icons.Default.Calculate, null, modifier = Modifier.size(10.dp), tint = Color(0xFF6A1B9A))
-            Text("Calculado", fontSize = 10.sp, color = Color.Gray)
+        Column(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Fonte:", fontSize = 10.sp, color = Color.Gray)
+                Spacer(Modifier.width(6.dp))
+                Icon(Icons.Default.Edit, null, modifier = Modifier.size(10.dp), tint = MaterialTheme.colorScheme.secondary)
+                Text("Manual", fontSize = 10.sp, color = Color.Gray)
+                Spacer(Modifier.width(6.dp))
+                Icon(Icons.Default.Cloud, null, modifier = Modifier.size(10.dp), tint = Color(0xFF00897B))
+                Text("Brapi", fontSize = 10.sp, color = Color.Gray)
+                Spacer(Modifier.width(6.dp))
+                Icon(Icons.AutoMirrored.Filled.ShowChart, null, modifier = Modifier.size(10.dp), tint = Color(0xFF3F51B5))
+                Text("Bolsai", fontSize = 10.sp, color = Color.Gray)
+                Spacer(Modifier.width(6.dp))
+                Icon(Icons.Default.GridOn, null, modifier = Modifier.size(10.dp), tint = Color(0xFF2E7D32))
+                Text("Planilha", fontSize = 10.sp, color = Color.Gray)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.AutoAwesome, null, modifier = Modifier.size(10.dp), tint = Color(0xFF1976D2))
+                Text("IA", fontSize = 10.sp, color = Color.Gray)
+                Spacer(Modifier.width(6.dp))
+                Icon(Icons.Default.Calculate, null, modifier = Modifier.size(10.dp), tint = Color(0xFF6A1B9A))
+                Text("Calculado", fontSize = 10.sp, color = Color.Gray)
+                Spacer(Modifier.width(6.dp))
+                Icon(Icons.AutoMirrored.Filled.HelpOutline, null, modifier = Modifier.size(10.dp), tint = Color.Gray)
+                Text("Sem origem", fontSize = 10.sp, color = Color.Gray)
+            }
         }
         Row(verticalAlignment = Alignment.CenterVertically) { Text("Carteira", modifier = Modifier.weight(1f)); Switch(checked = inPortfolioState, onCheckedChange = { inPortfolioState = it }) }
         Row(verticalAlignment = Alignment.CenterVertically) { Text("Ativo Inerte", modifier = Modifier.weight(1f)); Switch(checked = isInertState, onCheckedChange = { isInertState = it }) }
@@ -1673,12 +1720,12 @@ fun ManualEditor(data: AssetData, score: Double, onSave: (AssetData) -> Unit, on
 
             if (hasProperty) {
                 Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) { Text("Nota Inquilino", fontSize = 12.sp); Icon(Icons.Default.Help, null, modifier = Modifier.size(16.dp).padding(start = 4.dp).clickable { helpDialogType = "tenant" }, tint = Color.Gray) }
+                    Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) { Text("Nota Inquilino", fontSize = 12.sp); Icon(Icons.AutoMirrored.Filled.Help, null, modifier = Modifier.size(16.dp).padding(start = 4.dp).clickable { helpDialogType = "tenant" }, tint = Color.Gray) }
                     Row(modifier = Modifier.weight(1.8f), horizontalArrangement = Arrangement.SpaceEvenly) { val cur = (indicatorStates["tScore"] ?: "0").ifBlank { "0" }.toIntOrNull() ?: 0; (0..5).forEach { s -> TextButton(onClick = { indicatorStates["tScore"] = s.toString(); sourceStates["tScore"] = FieldSource.USER }, modifier = Modifier.size(32.dp), contentPadding = PaddingValues(0.dp)) { Text(text = s.toString(), fontWeight = if (cur == s) FontWeight.Bold else FontWeight.Normal, color = if (cur == s) Color(0xFF1976D2) else MaterialTheme.colorScheme.onSurface) } } }
                 }
             }
             Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) { Text("Nota Alavancagem", fontSize = 12.sp); Icon(Icons.Default.Help, null, modifier = Modifier.size(16.dp).padding(start = 4.dp).clickable { helpDialogType = "leverage" }, tint = Color.Gray) }
+                Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) { Text("Nota Alavancagem", fontSize = 12.sp); Icon(Icons.AutoMirrored.Filled.Help, null, modifier = Modifier.size(16.dp).padding(start = 4.dp).clickable { helpDialogType = "leverage" }, tint = Color.Gray) }
                 Row(modifier = Modifier.weight(1.8f), horizontalArrangement = Arrangement.SpaceEvenly) { val cur = (indicatorStates["lScore"] ?: "0").ifBlank { "0" }.toIntOrNull() ?: 0; (0..5).forEach { s -> TextButton(onClick = { indicatorStates["lScore"] = s.toString(); sourceStates["lScore"] = FieldSource.USER }, modifier = Modifier.size(32.dp), contentPadding = PaddingValues(0.dp)) { Text(text = s.toString(), fontWeight = if (cur == s) FontWeight.Bold else FontWeight.Normal, color = if (cur == s) Color(0xFFD32F2F) else MaterialTheme.colorScheme.onSurface) } } }
             }
         }
@@ -1769,7 +1816,6 @@ fun ManualEditor(data: AssetData, score: Double, onSave: (AssetData) -> Unit, on
                 parity = indicatorStates["par"] ?: "1:1",
                 avgDailyVolume = parseBR(indicatorStates["vol"] ?: "0")
             )
-            else -> data 
         }
         updated.fieldSources = sourceStates.filterValues { it != null }.mapValues { it.value!! }
         onSave(updated) 
@@ -1795,21 +1841,35 @@ fun EditRow(l: String, v: String, num: Boolean = false, source: FieldSource? = n
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(l, fontSize = 12.sp)
-                if (source == FieldSource.AI) {
-                    Spacer(Modifier.width(4.dp))
-                    Icon(Icons.Default.AutoAwesome, "Fonte: IA", modifier = Modifier.size(14.dp), tint = Color(0xFF1976D2))
-                } else if (source == FieldSource.USER) {
-                    Spacer(Modifier.width(4.dp))
-                    Icon(Icons.Default.Edit, "Fonte: Manual", modifier = Modifier.size(12.dp), tint = MaterialTheme.colorScheme.secondary)
-                } else if (source == FieldSource.BRAPI) {
-                    Spacer(Modifier.width(4.dp))
-                    Icon(Icons.Default.Cloud, "Fonte: Brapi", modifier = Modifier.size(14.dp), tint = Color(0xFF00897B))
-                } else if (source == FieldSource.SPREADSHEET) {
-                    Spacer(Modifier.width(4.dp))
-                    Icon(Icons.Default.GridOn, "Fonte: Planilha", modifier = Modifier.size(14.dp), tint = Color(0xFF2E7D32))
-                } else if (source == FieldSource.CALCULATED) {
-                    Spacer(Modifier.width(4.dp))
-                    Icon(Icons.Default.Calculate, "Fonte: Calculado", modifier = Modifier.size(14.dp), tint = Color(0xFF6A1B9A))
+                when (source) {
+                    FieldSource.AI -> {
+                        Spacer(Modifier.width(4.dp))
+                        Icon(Icons.Default.AutoAwesome, "Fonte: IA", modifier = Modifier.size(14.dp), tint = Color(0xFF1976D2))
+                    }
+                    FieldSource.USER -> {
+                        Spacer(Modifier.width(4.dp))
+                        Icon(Icons.Default.Edit, "Fonte: Manual", modifier = Modifier.size(12.dp), tint = MaterialTheme.colorScheme.secondary)
+                    }
+                    FieldSource.BRAPI -> {
+                        Spacer(Modifier.width(4.dp))
+                        Icon(Icons.Default.Cloud, "Fonte: Brapi", modifier = Modifier.size(14.dp), tint = Color(0xFF00897B))
+                    }
+                    FieldSource.BOLSAI -> {
+                        Spacer(Modifier.width(4.dp))
+                        Icon(Icons.AutoMirrored.Filled.ShowChart, "Fonte: Bolsai", modifier = Modifier.size(14.dp), tint = Color(0xFF3F51B5))
+                    }
+                    FieldSource.SPREADSHEET -> {
+                        Spacer(Modifier.width(4.dp))
+                        Icon(Icons.Default.GridOn, "Fonte: Planilha", modifier = Modifier.size(14.dp), tint = Color(0xFF2E7D32))
+                    }
+                    FieldSource.CALCULATED -> {
+                        Spacer(Modifier.width(4.dp))
+                        Icon(Icons.Default.Calculate, "Fonte: Calculado", modifier = Modifier.size(14.dp), tint = Color(0xFF6A1B9A))
+                    }
+                    else -> {
+                        Spacer(Modifier.width(4.dp))
+                        Icon(Icons.AutoMirrored.Filled.HelpOutline, "Sem origem", modifier = Modifier.size(14.dp), tint = Color.Gray)
+                    }
                 }
             }
             if (magnitudeIndicator != null) {

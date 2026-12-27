@@ -62,12 +62,8 @@ class DesktopDataSource : AssetDataSource {
     }
 
     private fun safeAsset(it: AssetData): AssetData {
-        // Garantindo integridade após desserialização sem perda de campos var
-        if (it.pros == null) it.pros = emptyList()
-        if (it.cons == null) it.cons = emptyList()
-        if (it.neutros == null) it.neutros = emptyList()
+        // Garantindo integridade após desserialização do campo anulável
         if (it.fieldSources == null) it.fieldSources = emptyMap()
-        if (it.qualitativeInsights == null) it.qualitativeInsights = emptyMap()
         return it
     }
 

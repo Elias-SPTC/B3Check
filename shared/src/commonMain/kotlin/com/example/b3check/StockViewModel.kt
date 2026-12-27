@@ -8,7 +8,11 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-class StockViewModel(private val db: AssetDataSource, private val marketFetcher: MarketDataFetcher? = null) : ViewModel() {
+class StockViewModel(
+    private val db: AssetDataSource,
+    private val marketFetcher: MarketDataFetcher? = null,
+    private val bolsaiFetcher: MarketDataFetcher? = null
+) : ViewModel() {
 
     private val gson = Gson()
 
@@ -98,8 +102,8 @@ class StockViewModel(private val db: AssetDataSource, private val marketFetcher:
         if (t.isBlank()) return
         viewModelScope.launch {
             var data = db.getAsset(t)
-            if (data == null && marketFetcher != null && brapiToken.isNotBlank()) {
-                val fetched = try { marketFetcher.fetch(t, brapiToken) } catch (_: Exception) { null }
+            if (data == null && marketFetcher != null && hasAnyMarketKey) {
+                val fetched = try { marketFetcher.fetch(t, brapiToken, bolsaiKey) } catch (_: Exception) { null }
                 if (fetched != null) {
                     val sanitized = sanitizeAsset(fetched)
                     sanitized.lastUpdated = System.currentTimeMillis()
@@ -121,23 +125,35 @@ class StockViewModel(private val db: AssetDataSource, private val marketFetcher:
     }
 
     fun fetchBrapi(ticker: String) {
+        fetchSingle(marketFetcher, "Brapi", ticker, requireBolsai = false)
+    }
+
+    fun fetchBolsai(ticker: String) {
+        fetchSingle(bolsaiFetcher, "Bolsai", ticker, requireBolsai = true)
+    }
+
+    private fun fetchSingle(fetcher: MarketDataFetcher?, label: String, ticker: String, requireBolsai: Boolean) {
         val t = ticker.trim().uppercase()
         if (t.isBlank()) return
-        val fetcher = marketFetcher
         if (fetcher == null) {
-            _aiStatus.value = "Brapi indisponível"
+            _aiStatus.value = "$label indisponível"
             return
         }
-        if (brapiToken.isBlank()) {
-            _aiStatus.value = "Token Brapi ausente"
+        if (requireBolsai) {
+            if (bolsaiKey.isBlank()) {
+                _aiStatus.value = "Chave Bolsai ausente"
+                return
+            }
+        } else if (!hasAnyMarketKey) {
+            _aiStatus.value = "Chave de mercado ausente"
             return
         }
-        _aiStatus.value = "Buscando na Brapi..."
+        _aiStatus.value = "Buscando na $label..."
         viewModelScope.launch {
             try {
-                val fetched = fetcher.fetch(t, brapiToken)
+                val fetched = fetcher.fetch(t, brapiToken, bolsaiKey)
                 if (fetched == null) {
-                    _aiStatus.value = "Não encontrado na Brapi"
+                    _aiStatus.value = "Não encontrado"
                     return@launch
                 }
                 val existing = db.getAsset(t)
@@ -151,17 +167,25 @@ class StockViewModel(private val db: AssetDataSource, private val marketFetcher:
                     _uiState.value = StockUiState.Success(sanitized, calculateScoreForAsset(sanitized))
                 }
             } catch (_: Exception) {
-                _aiStatus.value = "Erro na Brapi"
+                _aiStatus.value = "Erro na $label"
             }
         }
     }
 
     fun fetchBrapiAll(onComplete: (updatedCount: Int, totalCount: Int, errorMsg: String?) -> Unit = { _, _, _ -> }) {
-        fetchBrapiInternal(onlyMissing = false, onComplete)
+        fetchMarketInternal(marketFetcher, "Brapi", requireBolsai = false, onlyMissing = false, onComplete)
     }
 
     fun fetchBrapiMissing(onComplete: (updatedCount: Int, totalCount: Int, errorMsg: String?) -> Unit = { _, _, _ -> }) {
-        fetchBrapiInternal(onlyMissing = true, onComplete)
+        fetchMarketInternal(marketFetcher, "Brapi", requireBolsai = false, onlyMissing = true, onComplete)
+    }
+
+    fun fetchBolsaiAll(onComplete: (updatedCount: Int, totalCount: Int, errorMsg: String?) -> Unit = { _, _, _ -> }) {
+        fetchMarketInternal(bolsaiFetcher, "Bolsai", requireBolsai = true, onlyMissing = false, onComplete)
+    }
+
+    fun fetchBolsaiMissing(onComplete: (updatedCount: Int, totalCount: Int, errorMsg: String?) -> Unit = { _, _, _ -> }) {
+        fetchMarketInternal(bolsaiFetcher, "Bolsai", requireBolsai = true, onlyMissing = true, onComplete)
     }
 
     private fun isMissingBrapiData(asset: AssetData): Boolean {
@@ -174,16 +198,27 @@ class StockViewModel(private val db: AssetDataSource, private val marketFetcher:
         }
     }
 
-    private fun fetchBrapiInternal(onlyMissing: Boolean, onComplete: (updatedCount: Int, totalCount: Int, errorMsg: String?) -> Unit) {
-        val fetcher = marketFetcher
+    private fun fetchMarketInternal(
+        fetcher: MarketDataFetcher?,
+        label: String,
+        requireBolsai: Boolean,
+        onlyMissing: Boolean,
+        onComplete: (updatedCount: Int, totalCount: Int, errorMsg: String?) -> Unit
+    ) {
         if (fetcher == null) {
-            _aiStatus.value = "Brapi indisponível"
-            onComplete(0, 0, "Brapi indisponível.")
+            _aiStatus.value = "$label indisponível"
+            onComplete(0, 0, "$label indisponível.")
             return
         }
-        if (brapiToken.isBlank()) {
-            _aiStatus.value = "Token Brapi ausente"
-            onComplete(0, 0, "Token Brapi ausente. Configure-o nas configurações (engrenagem da IA Global).")
+        if (requireBolsai) {
+            if (bolsaiKey.isBlank()) {
+                _aiStatus.value = "Chave Bolsai ausente"
+                onComplete(0, 0, "Chave Bolsai ausente. Configure nas configurações.")
+                return
+            }
+        } else if (!hasAnyMarketKey) {
+            _aiStatus.value = "Chave de mercado ausente"
+            onComplete(0, 0, "Nenhuma chave de mercado configurada (Brapi ou Bolsai). Configure nas configurações.")
             return
         }
         viewModelScope.launch {
@@ -193,9 +228,9 @@ class StockViewModel(private val db: AssetDataSource, private val marketFetcher:
             val errors = mutableListOf<String>()
             for (i in targets.indices) {
                 val asset = targets[i]
-                _aiStatus.value = "Brapi ${i + 1}/${targets.size}..."
+                _aiStatus.value = "$label ${i + 1}/${targets.size}..."
                 try {
-                    val fetched = fetcher.fetch(asset.ticker, brapiToken)
+                    val fetched = fetcher.fetch(asset.ticker, brapiToken, bolsaiKey)
                     if (fetched != null) {
                         val merged = mergeFetched(asset, fetched)
                         val sanitized = sanitizeAsset(merged)
@@ -208,7 +243,7 @@ class StockViewModel(private val db: AssetDataSource, private val marketFetcher:
                 } catch (e: Exception) {
                     val msg = e.message ?: ""
                     if (msg.contains("403") || msg.contains("429")) {
-                        errors.add("Brapi bloqueou as consultas (HTTP 403/429): token inválido, cota esgotada ou bloqueio temporário de IP. Aguarde um pouco e tente novamente.")
+                        errors.add("$label bloqueou as consultas (HTTP 403/429): token inválido, cota esgotada ou bloqueio temporário de IP. Aguarde um pouco e tente novamente.")
                         break
                     }
                     errors.add("${asset.ticker}: $msg")
@@ -310,6 +345,18 @@ class StockViewModel(private val db: AssetDataSource, private val marketFetcher:
             cachedBrapiToken = value.filter { !it.isWhitespace() }
             db.saveSettings("brapi_token", cachedBrapiToken)
         }
+
+    private var cachedBolsaiKey: String = db.getSettings("bolsai_key")
+
+    var bolsaiKey: String
+        get() = cachedBolsaiKey
+        set(value) {
+            cachedBolsaiKey = value.filter { !it.isWhitespace() }
+            db.saveSettings("bolsai_key", cachedBolsaiKey)
+        }
+
+    private val hasAnyMarketKey: Boolean
+        get() = brapiToken.isNotBlank() || bolsaiKey.isNotBlank()
 
     private val hasAnyAiKey: Boolean
         get() = geminiApiKey.isNotBlank() || deepseekApiKey.isNotBlank()
@@ -972,7 +1019,7 @@ class StockViewModel(private val db: AssetDataSource, private val marketFetcher:
 
             // Preenche automaticamente os parâmetros que ficaram faltando via Brapi
             val missingCount = db.getAllAssets().count { isMissingBrapiData(it) }
-            if (missingCount > 0 && brapiToken.isNotBlank() && marketFetcher != null) {
+            if (missingCount > 0 && hasAnyMarketKey && marketFetcher != null) {
                 fetchBrapiMissing()
             }
         }

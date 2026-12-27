@@ -4,7 +4,7 @@ import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
-import java.net.URL
+import java.net.URI
 
 class DesktopAiService : AiService {
     private val gson = Gson()
@@ -32,7 +32,7 @@ class DesktopAiService : AiService {
     private fun askGemini(prompt: String, apiKey: String): String {
         return try {
             // Modelo Gemini 2.5 Flash
-            val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey")
+            val url = URI.create("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey").toURL()
             val connection = url.openConnection() as HttpURLConnection
             connection.requestMethod = "POST"
             connection.setRequestProperty("Content-Type", "application/json")
@@ -65,7 +65,7 @@ class DesktopAiService : AiService {
 
     private fun askDeepSeek(prompt: String, apiKey: String): String {
         return try {
-            val url = URL("https://api.deepseek.com/chat/completions")
+            val url = URI.create("https://api.deepseek.com/chat/completions").toURL()
             val connection = url.openConnection() as HttpURLConnection
             connection.requestMethod = "POST"
             connection.setRequestProperty("Content-Type", "application/json")

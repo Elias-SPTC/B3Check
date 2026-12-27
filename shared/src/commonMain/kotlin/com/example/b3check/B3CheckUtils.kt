@@ -2,7 +2,7 @@ package com.example.b3check
 
 import java.util.Locale
 
-private val BR_LOCALE = Locale("pt", "BR")
+private val BR_LOCALE = Locale.forLanguageTag("pt-BR")
 
 // Utilitários de formatação brasileiros
 fun formatBR(v: Double, emptyIfZero: Boolean = false): String {

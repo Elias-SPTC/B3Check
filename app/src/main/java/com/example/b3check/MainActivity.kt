@@ -83,7 +83,11 @@ class MainActivity : ComponentActivity() {
 
                 MainContainer(
                     dataSource = container.dataSource,
-                    marketFetcher = BrapiMarketFetcherAdapter(),
+                    marketFetcher = FallbackMarketFetcher(
+                        primary = BrapiMarketFetcherAdapter(),
+                        fallback = BolsaiMarketFetcherAdapter()
+                    ),
+                    bolsaiFetcher = BolsaiMarketFetcherAdapter(),
                     onExport = { content, defaultName -> 
                         exportContent = content
                         createDocumentLauncher.launch(defaultName) 

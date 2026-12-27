@@ -5,7 +5,7 @@ import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
-import java.net.URL
+import java.net.URI
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -29,7 +29,7 @@ object ReferenceRatesService {
 
     private fun fetchSeries(codigo: String): Double {
         return try {
-            val url = URL("https://api.bcb.gov.br/dados/serie/bcdata.sgs.$codigo/dados/ultimos/1?formato=json")
+            val url = URI.create("https://api.bcb.gov.br/dados/serie/bcdata.sgs.$codigo/dados/ultimos/1?formato=json").toURL()
             val conn = url.openConnection() as HttpURLConnection
             conn.requestMethod = "GET"
             conn.connectTimeout = 8000

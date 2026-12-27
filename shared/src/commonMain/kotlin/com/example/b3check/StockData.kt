@@ -1,6 +1,6 @@
 package com.example.b3check
 
-enum class FieldSource { INTERNET, SIMULATION, USER, DIVERGENT, AI, BRAPI, SPREADSHEET, CALCULATED }
+enum class FieldSource { INTERNET, SIMULATION, USER, DIVERGENT, AI, BRAPI, SPREADSHEET, CALCULATED, BOLSAI }
 
 sealed class AssetData {
     abstract val ticker: String
